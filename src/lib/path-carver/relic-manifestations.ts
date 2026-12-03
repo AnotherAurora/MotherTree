@@ -38,6 +38,7 @@ export type RelicCatalogEntry = {
   name: string;
   tier: string;
   requiredRealmId: number | null;
+  requiredRealmId2: number | null;
   isDamage: boolean;
   manifestations: RelicRtmRow[];
 };
@@ -52,8 +53,9 @@ export type RelicValueInputs = {
 /**
  * Relic rows are absolute providers: the engine marks `sourceKind: "relic"`
  * interaction-immune, so a relic's value affects other tags but is never
- * amplified by awakener/gear tags. `requiredRealmId` carries the relic-wide
- * realm gate onto every row so `isManifestationApplied` filters as a unit.
+ * amplified by awakener/gear tags. `requiredRealmId` / `requiredRealmId2` carry
+ * the relic-wide realm gate(s) onto every row so `isManifestationApplied`
+ * filters as a unit.
  */
 export function buildRelicManifestations(
   entry: RelicCatalogEntry,
@@ -91,7 +93,7 @@ export function buildRelicManifestations(
       requiredRealm: null,
       requiredRealm2: null,
       requiredRealmId: entry.requiredRealmId,
-      requiredRealmId2: null,
+      requiredRealmId2: entry.requiredRealmId2,
       replacesManifestationId: null,
       interactionOverrides: [],
       isBaseStatTransfer: false,
@@ -200,6 +202,7 @@ export function groupRelicManifestations(
     name: string;
     tier: string;
     requiredRealmId: number | null;
+    requiredRealmId2: number | null;
     isDamage: boolean;
   }[],
   rows: readonly (RelicRtmRow & { relicId: number })[],

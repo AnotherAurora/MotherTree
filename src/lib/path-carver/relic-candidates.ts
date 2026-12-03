@@ -6,6 +6,7 @@ import {
 } from "@/lib/path-carver/damage-relevance";
 import {
   createManifestationApplyContext,
+  realmRequirementMet,
   type ManifestationApplyContext,
 } from "@/lib/path-carver/manifestation-apply";
 import {
@@ -121,13 +122,14 @@ export function computeEligibleRelicEntries(
   selectedRelicIds: readonly number[],
 ): RelicCatalogEntry[] {
   const selectedSet = new Set(selectedRelicIds);
-  const teamRealms = applyContext.teamRealms;
   return relicCatalog.filter(
     (entry) =>
       entry.isDamage &&
       !selectedSet.has(entry.relicId) &&
       (entry.requiredRealmId == null ||
-        teamRealms.satisfiesRequiredRealm(entry.requiredRealmId, "present")),
+        realmRequirementMet(entry.requiredRealmId, applyContext)) &&
+      (entry.requiredRealmId2 == null ||
+        realmRequirementMet(entry.requiredRealmId2, applyContext)),
   );
 }
 

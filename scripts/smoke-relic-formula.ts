@@ -249,6 +249,7 @@ console.log("\nIntegration — relic amplifies an awakener damage tag (affects o
     name: "Weeping Pipe",
     tier: "Gold",
     requiredRealmId: null,
+    requiredRealmId2: null,
     isDamage: true,
     manifestations: [
       {
@@ -271,6 +272,7 @@ console.log("\nIntegration — relic amplifies an awakener damage tag (affects o
     name: "No-Interaction Relic",
     tier: "Gold",
     requiredRealmId: null,
+    requiredRealmId2: null,
     isDamage: true,
     manifestations: [
       {
@@ -358,6 +360,7 @@ console.log(
     name: "Weeping Pipe",
     tier: "Gold",
     requiredRealmId: null,
+    requiredRealmId2: null,
     isDamage: true,
     manifestations: [
       {
@@ -455,6 +458,7 @@ console.log("\nIntegration — identical-effect relics group and share one total
     name,
     tier: "Gold",
     requiredRealmId: null,
+    requiredRealmId2: null,
     isDamage: true,
     manifestations: [
       {
@@ -479,6 +483,7 @@ console.log("\nIntegration — identical-effect relics group and share one total
     name: "No-Interaction Relic",
     tier: "Gold",
     requiredRealmId: null,
+    requiredRealmId2: null,
     isDamage: true,
     manifestations: [
       {
