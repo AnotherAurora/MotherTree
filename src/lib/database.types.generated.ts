@@ -1440,7 +1440,6 @@ export type Database = {
           creates_base: boolean
           default_factor: number | null
           deleted_at: string | null
-          exclusion_suffix: number | null
           id: number
           math_operation: Database["public"]["Enums"]["operation_type"]
           modifier_tag_id: number | null
@@ -1456,7 +1455,6 @@ export type Database = {
           creates_base?: boolean
           default_factor?: number | null
           deleted_at?: string | null
-          exclusion_suffix?: number | null
           id?: number
           math_operation?: Database["public"]["Enums"]["operation_type"]
           modifier_tag_id?: number | null
@@ -1472,7 +1470,6 @@ export type Database = {
           creates_base?: boolean
           default_factor?: number | null
           deleted_at?: string | null
-          exclusion_suffix?: number | null
           id?: number
           math_operation?: Database["public"]["Enums"]["operation_type"]
           modifier_tag_id?: number | null
@@ -1480,13 +1477,6 @@ export type Database = {
           updated_at?: string | null
         }
         Relationships: [
-          {
-            foreignKeyName: "tag_default_interaction_exclusion_suffix_fkey"
-            columns: ["exclusion_suffix"]
-            isOneToOne: false
-            referencedRelation: "tag"
-            referencedColumns: ["id"]
-          },
           {
             foreignKeyName: "tag_default_interaction_modifier_tag_id_fkey"
             columns: ["modifier_tag_id"]

@@ -190,7 +190,6 @@ export const PUBLIC_TABLE_COLUMNS = {
     "target_tag_id",
     "math_operation",
     "default_factor",
-    "exclusion_suffix",
     "buff_target_type_restriction",
     "creates_base",
     "amplifies_subject",

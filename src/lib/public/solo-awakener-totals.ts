@@ -144,16 +144,12 @@ function mapDefaultInteraction(
   const modifier =
     row.modifier_tag_id != null ? tagsById[row.modifier_tag_id] : null;
   const target = row.target_tag_id != null ? tagsById[row.target_tag_id] : null;
-  const exclusion =
-    row.exclusion_suffix != null ? tagsById[row.exclusion_suffix] : null;
   return {
     id: row.id,
     modifierTagId: row.modifier_tag_id,
     modifierTagName: modifier?.tagName ?? "Unknown",
     targetTagId: row.target_tag_id,
     targetTagName: target?.tagName ?? "Unknown",
-    exclusionTagId: row.exclusion_suffix,
-    exclusionTagName: exclusion?.tagName ?? null,
     mathOperation: row.math_operation,
     defaultFactor: row.default_factor,
     buffTargetTypeRestriction: row.buff_target_type_restriction,

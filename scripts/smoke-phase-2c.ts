@@ -118,8 +118,6 @@ function makeInteraction(
   },
 ): DefaultInteraction {
   return {
-    exclusionTagId: null,
-    exclusionTagName: null,
     defaultFactor: 1,
     buffTargetTypeRestriction: null,
     createsBase: false,

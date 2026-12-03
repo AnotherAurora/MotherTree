@@ -245,7 +245,22 @@ async function main(): Promise<void> {
     return;
   }
 
-  for (const rows of chunk(toUpsert, WRITE_CHUNK)) {
+  // PostgREST builds one INSERT column set per request, so a chunk that mixes
+  // rows with and without `id` sends `id: null` for the new rows. Insert new
+  // rows (identity default) separately from updates (explicit id).
+  const toInsert = toUpsert.filter((row) => row.id == null);
+  const toUpdate = toUpsert.filter((row) => row.id != null);
+
+  for (const rows of chunk(toInsert, WRITE_CHUNK)) {
+    const { error } = await admin
+      .from("search_solo_totals")
+      .upsert(rows, {
+        onConflict: "awakener_id,realm_id,enlightenment,tag_id",
+      });
+    if (error) throw new Error(`upsert: ${error.message}`);
+  }
+
+  for (const rows of chunk(toUpdate, WRITE_CHUNK)) {
     const { error } = await admin
       .from("search_solo_totals")
       .upsert(rows, {

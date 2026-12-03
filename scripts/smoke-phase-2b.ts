@@ -101,8 +101,6 @@ function makeInteraction(
   },
 ): DefaultInteraction {
   return {
-    exclusionTagId: null,
-    exclusionTagName: null,
     defaultFactor: 1,
     buffTargetTypeRestriction: null,
     createsBase: false,
@@ -423,13 +421,11 @@ console.log("presence_multiply leaves owner buckets for later self multipliers")
   const vul = makeTag(34, "Support.Debuff.Vulnerability");
   const crit = makeTag(17, "Support.Crit Damage", true);
   const active = makeTag(42, "Attacker.Active Damage");
-  const fixed = makeTag(46, "Attacker.Active Damage.Fixed Damage");
 
   const tagsById: Record<number, Tag> = {
     [vul.id]: vul,
     [crit.id]: crit,
     [active.id]: active,
-    [fixed.id]: fixed,
   };
 
   const manifests: Manifestation[] = [
@@ -480,8 +476,6 @@ console.log("presence_multiply leaves owner buckets for later self multipliers")
       modifierTagName: vul.tagName,
       targetTagId: active.id,
       targetTagName: active.tagName,
-      exclusionTagId: fixed.id,
-      exclusionTagName: fixed.tagName,
       mathOperation: "presence_multiply",
       defaultFactor: 1.5,
     }),
@@ -491,8 +485,6 @@ console.log("presence_multiply leaves owner buckets for later self multipliers")
       modifierTagName: crit.tagName,
       targetTagId: active.id,
       targetTagName: active.tagName,
-      exclusionTagId: fixed.id,
-      exclusionTagName: fixed.tagName,
       mathOperation: "multiply_one_plus",
       defaultFactor: 1,
     }),

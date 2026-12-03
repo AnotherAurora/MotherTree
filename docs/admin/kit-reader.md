@@ -68,7 +68,7 @@ Pinned SKeyDB commit: [`SKEYDB_COMMIT`](../../src/lib/assets/skeydb-base.ts).
 
 ## Flavor → tag
 
-Resolve kit wording via the pack’s `lexicon.flavorTagSynonyms` (built from [`src/lib/kit-reader/flavor-tag-synonyms.ts`](../../src/lib/kit-reader/flavor-tag-synonyms.ts)). Prefer `.Fixed` except the `Attacker.Active Damage` tree. Never invent tags — only names in `lexicon.tags`.
+Resolve kit wording via the pack’s `lexicon.flavorTagSynonyms` (built from [`src/lib/kit-reader/flavor-tag-synonyms.ts`](../../src/lib/kit-reader/flavor-tag-synonyms.ts)). Prefer `.Fixed`, and map Fixed / Max HP DMG → `Attacker.Fixed Damage` and Pure DMG → `Attacker.Pure Damage`. Never invent tags — only names in `lexicon.tags`.
 
 ## ATM metadata + is_accumulating
 

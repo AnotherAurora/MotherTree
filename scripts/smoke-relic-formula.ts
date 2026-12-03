@@ -215,8 +215,6 @@ function ampInteraction(
     modifierTagName: modifier.tagName,
     targetTagId: target.id,
     targetTagName: target.tagName,
-    exclusionTagId: null,
-    exclusionTagName: null,
     mathOperation: "multiply_one_plus",
     defaultFactor: 1,
     buffTargetTypeRestriction: null,

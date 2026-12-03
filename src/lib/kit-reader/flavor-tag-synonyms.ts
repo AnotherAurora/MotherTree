@@ -4,7 +4,7 @@
  *
  * Resolution (Cursor skill + docs):
  * - Prefer longest / most specific synonym key (case-insensitive).
- * - Prefer *.Fixed when both parent and Fixed exist, EXCEPT Attacker.Active Damage tree.
+ * - Prefer *.Fixed when both parent and Fixed exist.
  * - Never invent tags; ambiguous → needs_review.
  */
 
@@ -13,7 +13,7 @@ export type FlavorTagSynonym = {
   flavor: string;
   /** MotherTree tags.tag_name */
   tagName: string;
-  /** When true, Fixed-prefer rule does not apply (Active Damage exception). */
+  /** When true, the Fixed-prefer rule does not apply (explicit mapping). */
   skipFixedPrefer?: boolean;
 };
 
@@ -130,19 +130,21 @@ export const FLAVOR_TAG_SYNONYMS: readonly FlavorTagSynonym[] = [
   },
   {
     flavor: "Fixed DMG",
-    tagName: "Attacker.Active Damage.Fixed Damage",
+    tagName: "Attacker.Fixed Damage",
     skipFixedPrefer: true,
   },
   {
     flavor: "Fixed Damage",
-    tagName: "Attacker.Active Damage.Fixed Damage",
+    tagName: "Attacker.Fixed Damage",
     skipFixedPrefer: true,
   },
   {
     flavor: "Max HP DMG",
-    tagName: "Attacker.Active Damage.Fixed Damage",
+    tagName: "Attacker.Fixed Damage",
     skipFixedPrefer: true,
   },
+  { flavor: "Pure DMG", tagName: "Attacker.Pure Damage" },
+  { flavor: "Pure Damage", tagName: "Attacker.Pure Damage" },
   { flavor: "Tentacle", tagName: "Attacker.Tentacle" },
 ] as const;
 

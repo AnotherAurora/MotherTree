@@ -2,7 +2,7 @@
  * Regenerate the tag.is_damage_relevant mirror.
  *
  * Computes the team-independent damage-reachability closure from
- * `tag_default_interaction` (anchored at the six Total Damage channels) plus the
+ * `tag_default_interaction` (anchored at the seven Total Damage channels) plus the
  * code-driven synthetic seeds, then writes the result back to `public.tag`.
  *
  * Mirror only — the Relic Picker runtime computes the per-team closure in code.
@@ -91,16 +91,12 @@ async function main(): Promise<void> {
         row.modifier_tag_id != null ? tagsById[row.modifier_tag_id] : undefined;
       const target =
         row.target_tag_id != null ? tagsById[row.target_tag_id] : undefined;
-      const exclusion =
-        row.exclusion_suffix != null ? tagsById[row.exclusion_suffix] : undefined;
       return {
         id: row.id,
         modifierTagId: row.modifier_tag_id,
         modifierTagName: modifier?.tagName ?? "Unknown",
         targetTagId: row.target_tag_id,
         targetTagName: target?.tagName ?? "Unknown",
-        exclusionTagId: row.exclusion_suffix,
-        exclusionTagName: exclusion?.tagName ?? null,
         mathOperation: row.math_operation,
         defaultFactor: row.default_factor,
         buffTargetTypeRestriction: row.buff_target_type_restriction,

@@ -163,7 +163,7 @@ When **ATM** `tagName` matches any prefix in `lexicon.aoeTagPrefixes` (includes 
 ## Tag resolution
 
 - Resolve via pack `lexicon.flavorTagSynonyms` (longest / most specific key, case-insensitive).
-- Prefer `*.Fixed` when both parent and Fixed exist — **except** the `Attacker.Active Damage` tree (rarely fixed). Default Deal DMG → `Attacker.Active Damage`; use Fixed Damage only when kit text says Fixed / Max HP DMG.
+- Prefer `*.Fixed` when both parent and Fixed exist. Default Deal DMG → `Attacker.Active Damage`; map Fixed DMG / Fixed Damage / Max HP DMG → `Attacker.Fixed Damage`, and Pure DMG / Pure Damage → `Attacker.Pure Damage`.
 - Ambiguous / unmapped → `status: "needs_review"` (or `unsupported` for ignore-list). Never guess a new tag string.
 - Dependency wording (Aliemus Regen Level, etc.) → `dependencyStat`, not a Support tag, when that is the ATM/local pattern.
 - **Percent vs linear `dependencyStat`:** kit says **“every 1%”** of DR / Damage AMP / Crit Rate / etc. (see pack `lexicon.percentDependencyStats`) → `valueScalarPerPercentPointOfPercentDep(R)` (`R/10000`). Kit says **“every 1”** RM / level / flat unit → `valueScalarPerUnitLinearDep(R)` (`R/100`). **Do not** copy Casiah RM `0.002` onto `death_resist`. Use `previewAtmEffectiveScalar` to sanity-check (e.g. Cinders: 33.6% DR → +1.68% Shield at `0.000005`). Canonical reference: `docs/admin/kit-reader-field-rules.md`.

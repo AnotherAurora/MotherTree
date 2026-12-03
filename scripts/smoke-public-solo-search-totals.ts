@@ -583,7 +583,7 @@ const tagsWithEnemyFixed = [
   ...tagsWithDirectAd,
   {
     id: 6,
-    tag_name: "Attacker.Active Damage.Fixed Damage",
+    tag_name: "Attacker.Fixed Damage",
     layer: "pre_add",
     is_percent: false,
     is_additive: true,
@@ -913,7 +913,6 @@ const crimsonCreatesHealTdi = {
   target_tag_id: 8,
   math_operation: "add_scaled",
   default_factor: 1,
-  exclusion_suffix: null,
   buff_target_type_restriction: null,
   creates_base: true,
   amplifies_subject: false,

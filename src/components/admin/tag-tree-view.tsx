@@ -176,9 +176,14 @@ function TreeRow({
           ) : (
             <span className="inline-block w-5 shrink-0" />
           )}
-          <span className="font-medium text-zinc-900">{node.segment}</span>
+          <span
+            className="min-w-0 truncate font-medium text-zinc-900"
+            title={node.fullPath}
+          >
+            {node.segment}
+          </span>
           {!record && hasChildren && (
-            <span className="text-xs text-zinc-400">(folder)</span>
+            <span className="shrink-0 text-xs text-zinc-400">(folder)</span>
           )}
         </div>
         {record &&
@@ -357,7 +362,7 @@ export function TagTreeView({
   }
 
   return (
-    <div className="overflow-x-auto rounded-lg border border-border">
+    <div className="rounded-lg border border-border">
       <div className="flex items-center justify-end gap-2 border-b border-border bg-zinc-50 px-4 py-2">
         <Button type="button" variant="ghost" size="sm" onClick={expandAll}>
           Expand all
@@ -366,43 +371,56 @@ export function TagTreeView({
           Collapse all
         </Button>
       </div>
-      {inlineFields.length > 0 && (
-        <div className="flex items-center gap-2 border-b border-border bg-zinc-50 py-2 pl-4 pr-4 text-xs font-medium text-zinc-600">
-          <div className="flex-1" />
-          {inlineFields.map((field) => (
-            <div key={field.name} className={`${inlineFieldWidth(field)} shrink-0`}>
-              {field.label}
+      <div className="overflow-x-auto">
+        <div className="min-w-[88rem]">
+          {inlineFields.length > 0 && (
+            <div className="flex items-center gap-2 border-b border-border bg-zinc-50 py-2 pl-4 pr-4 text-xs font-medium text-zinc-600">
+              <div className="flex-1" />
+              {inlineFields.map((field) => (
+                <div
+                  key={field.name}
+                  className={`${inlineFieldWidth(field)} shrink-0`}
+                >
+                  {field.label}
+                </div>
+              ))}
+              <div
+                className={`${
+                  showDeletedOnly ? "w-[256px]" : "w-[186px]"
+                } shrink-0 text-right`}
+              >
+                Actions
+              </div>
             </div>
-          ))}
-          <div className="w-[168px] shrink-0 text-right">Actions</div>
+          )}
+          <div>
+            {tree.map((node, index) => (
+              <TreeRow
+                key={node.fullPath}
+                node={node}
+                depth={0}
+                guides={[]}
+                isLast={index === tree.length - 1}
+                expandedPaths={expandedPaths}
+                onToggle={togglePath}
+                showDeletedOnly={showDeletedOnly}
+                config={config}
+                inlineFields={inlineFields}
+                editingCell={editingCell}
+                onEditingCellChange={onEditingCellChange}
+                onInlineUpdate={onInlineUpdate}
+                fkLabels={fkLabels}
+                fkOptionsByField={fkOptionsByField}
+                deletingId={deletingId}
+                restoringId={restoringId}
+                onEdit={onEdit}
+                onDelete={onDelete}
+                onRestore={onRestore}
+                onPermanentDelete={onPermanentDelete}
+              />
+            ))}
+          </div>
         </div>
-      )}
-      <div>
-        {tree.map((node, index) => (
-          <TreeRow
-            key={node.fullPath}
-            node={node}
-            depth={0}
-            guides={[]}
-            isLast={index === tree.length - 1}
-            expandedPaths={expandedPaths}
-            onToggle={togglePath}
-            showDeletedOnly={showDeletedOnly}
-            config={config}
-            inlineFields={inlineFields}
-            editingCell={editingCell}
-            onEditingCellChange={onEditingCellChange}
-            onInlineUpdate={onInlineUpdate}
-            fkLabels={fkLabels}
-            fkOptionsByField={fkOptionsByField}
-            deletingId={deletingId}
-            restoringId={restoringId}
-            onEdit={onEdit}
-            onDelete={onDelete}
-            onRestore={onRestore}
-            onPermanentDelete={onPermanentDelete}
-          />
-        ))}
       </div>
     </div>
   );

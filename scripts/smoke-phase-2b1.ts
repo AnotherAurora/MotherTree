@@ -142,8 +142,6 @@ function makeInteraction(
   },
 ): DefaultInteraction {
   return {
-    exclusionTagId: null,
-    exclusionTagName: null,
     mathOperation: partial.mathOperation ?? "add_scaled",
     defaultFactor: partial.defaultFactor ?? 1,
     buffTargetTypeRestriction: null,
@@ -1141,7 +1139,7 @@ console.log("\nTrigger condition gating");
 
 console.log("\nenemy_max_hp rows never applied (Search-page-only reference)");
 {
-  const fixedTag = makeTag(46, "Attacker.Active Damage.Fixed Damage");
+  const fixedTag = makeTag(46, "Attacker.Fixed Damage");
   const awakener = makeAwakener({ id: 1 });
   const enemyHpRow = makeManifestation({
     id: 40,

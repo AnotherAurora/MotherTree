@@ -208,8 +208,6 @@ export type DefaultInteraction = {
   modifierTagName: string;
   targetTagId: number | null;
   targetTagName: string;
-  exclusionTagId: number | null;
-  exclusionTagName: string | null;
   mathOperation: OperationType;
   defaultFactor: number | null;
   buffTargetTypeRestriction: SourceType | null;

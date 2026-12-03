@@ -40,7 +40,6 @@ export type DefaultInteractionSummary = {
   modifier_tag_id: number;
   target_tag_id: number | null;
   math_operation: string;
-  exclusion_suffix: number | null;
 };
 
 export type AwakenerLocalManifestationInteractionInput = {
@@ -552,7 +551,7 @@ export async function listDefaultInteractionsSummary(): Promise<
     const supabase = await createAdminClient();
     const { data, error } = await supabase
       .from("tag_default_interaction")
-      .select("id, modifier_tag_id, target_tag_id, math_operation, exclusion_suffix")
+      .select("id, modifier_tag_id, target_tag_id, math_operation")
       .is("deleted_at", null)
       .order("id");
 
@@ -566,8 +565,6 @@ export async function listDefaultInteractionsSummary(): Promise<
         target_tag_id:
           row.target_tag_id == null ? null : Number(row.target_tag_id),
         math_operation: String(row.math_operation),
-        exclusion_suffix:
-          row.exclusion_suffix == null ? null : Number(row.exclusion_suffix),
       })),
     };
   } catch (error) {

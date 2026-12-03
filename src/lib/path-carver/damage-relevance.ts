@@ -34,7 +34,7 @@ import type {
  * Damage-relevance filter (Relic Picker perf).
  *
  * The engine is a fixpoint over `modifier tag → target tag` edges, and Total
- * Damage reads only the six `DAMAGE_CHANNEL_TAGS` roots. Any tag that cannot
+ * Damage reads only the seven `DAMAGE_CHANNEL_TAGS` roots. Any tag that cannot
  * reach a channel cannot change the answer, so it can be dropped from
  * `tagsById`, `defaultInteractions`, and `manifestations` before the engine runs.
  *
@@ -79,26 +79,18 @@ function anyRelevantTagMatches(
   tags: readonly Tag[],
   relevant: ReadonlySet<number>,
   targetTagName: string,
-  exclusionTagName: string | null,
 ): boolean {
   if (!targetTagName) return false;
   for (const tag of tags) {
     if (!relevant.has(tag.id)) continue;
     if (!matchesDemandTag(tag.tagName, targetTagName)) continue;
-    if (
-      exclusionTagName != null &&
-      exclusionTagName !== "" &&
-      matchesDemandTag(tag.tagName, exclusionTagName)
-    ) {
-      continue;
-    }
     return true;
   }
   return false;
 }
 
 /**
- * Reverse-closure from the six damage channels over interactions, aftereffects,
+ * Reverse-closure from the seven damage channels over interactions, aftereffects,
  * `unique_scaling` locals, trigger gates, and copy providers.
  *
  * Run over the union of the team plus every candidate relic so the resulting
@@ -143,7 +135,6 @@ export function computeDamageRelevance(input: {
               tags,
               relevant,
               interaction.targetTagName,
-              interaction.exclusionTagName,
             );
       if (!touchesChannel) continue;
       add(interaction.modifierTagId);
@@ -191,7 +182,6 @@ export function computeDamageRelevance(input: {
           tags,
           relevant,
           interaction.targetTagName,
-          interaction.exclusionTagName,
         ),
   );
 
