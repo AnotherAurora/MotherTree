@@ -120,8 +120,6 @@ function makeInteraction(
     defaultFactor: partial.defaultFactor ?? 1,
     createsBase: partial.createsBase ?? false,
     amplifiesSubject: partial.amplifiesSubject ?? true,
-    exclusionTagId: partial.exclusionTagId ?? null,
-    exclusionTagName: partial.exclusionTagName ?? null,
     buffTargetTypeRestriction: partial.buffTargetTypeRestriction ?? null,
     ...partial,
   };

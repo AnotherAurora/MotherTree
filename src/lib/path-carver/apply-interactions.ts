@@ -464,7 +464,7 @@ function exactCreateTargetTag(
 
 /**
  * Create (invent) → exact target_tag_id.
- * Amplify / other → prefix target + exclusion (tag + descendants).
+ * Amplify / other → prefix target (tag + descendants).
  */
 function targetsForInteraction(
   interaction: DefaultInteraction,
@@ -475,11 +475,7 @@ function targetsForInteraction(
     return tag ? [tag] : [];
   }
   if (!interaction.targetTagName) return [];
-  return matchingTargetTags(
-    tagsById,
-    interaction.targetTagName,
-    interaction.exclusionTagName,
-  );
+  return matchingTargetTags(tagsById, interaction.targetTagName);
 }
 
 /** Aftereffect contribution: op(finishedOnce, factor). `before` is not in the op. */
@@ -550,11 +546,7 @@ function amplifyTargetIntersectsClosure(
   tagsById: Record<number, Tag>,
 ): boolean {
   if (!interaction.targetTagName) return false;
-  for (const tag of matchingTargetTags(
-    tagsById,
-    interaction.targetTagName,
-    interaction.exclusionTagName,
-  )) {
+  for (const tag of matchingTargetTags(tagsById, interaction.targetTagName)) {
     if (closure.has(tag.id)) return true;
   }
   return false;
@@ -1161,14 +1153,6 @@ function applyOpAndRecord(
   });
 }
 
-function isExcluded(
-  tagName: string,
-  exclusionTagName: string | null,
-): boolean {
-  if (exclusionTagName == null || exclusionTagName === "") return false;
-  return matchesDemandTag(tagName, exclusionTagName);
-}
-
 function interactionTargetsTagName(
   interaction: DefaultInteraction,
   tagName: string,
@@ -1180,12 +1164,10 @@ function interactionTargetsTagName(
 function matchingTargetTags(
   tagsById: Record<number, Tag>,
   targetTagName: string,
-  exclusionTagName: string | null,
 ): Tag[] {
   const result: Tag[] = [];
   for (const tag of Object.values(tagsById)) {
     if (!matchesDemandTag(tag.tagName, targetTagName)) continue;
-    if (isExcluded(tag.tagName, exclusionTagName)) continue;
     result.push(tag);
   }
   return result;
@@ -1257,7 +1239,6 @@ function hasMatchingDefaultForUniqueScaling(
     if (interaction.modifierTagId !== modifierTagId) continue;
     if (!interaction.targetTagName) continue;
     if (!matchesDemandTag(targetTagName, interaction.targetTagName)) continue;
-    if (isExcluded(targetTagName, interaction.exclusionTagName)) continue;
     return true;
   }
   return false;
@@ -2539,8 +2520,7 @@ function collectAmplifyTargetIds(
     for (const tag of Object.values(tagsById)) {
       if (
         interaction.targetTagName &&
-        matchesDemandTag(tag.tagName, interaction.targetTagName) &&
-        !isExcluded(tag.tagName, interaction.exclusionTagName)
+        matchesDemandTag(tag.tagName, interaction.targetTagName)
       ) {
         ids.add(tag.id);
       }
@@ -2553,7 +2533,7 @@ function collectAmplifyTargetIds(
  * Layer B — apply tag_default_interaction (+ unique_scaling / aftereffect).
  *
  * Matching: exact modifier; creates_base invent = exact target_tag_id;
- * amplifies_subject = prefix target + exclusion (tag + descendants).
+ * amplifies_subject = prefix target (tag + descendants).
  * Self-scope: modifier target_type=self only updates same-owner tags.
  * Pass order (Phase 2c): modifier tag.layer — pre_add → add/null → post_add;
  * within rank add_scaled then other ops then id.

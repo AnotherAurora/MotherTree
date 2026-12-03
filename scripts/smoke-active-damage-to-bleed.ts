@@ -130,8 +130,6 @@ function makeInteraction(
     defaultFactor: partial.defaultFactor ?? 1,
     createsBase: partial.createsBase ?? false,
     amplifiesSubject: partial.amplifiesSubject ?? true,
-    exclusionTagId: partial.exclusionTagId ?? null,
-    exclusionTagName: partial.exclusionTagName ?? null,
     buffTargetTypeRestriction: partial.buffTargetTypeRestriction ?? null,
     ...partial,
   };
@@ -152,7 +150,7 @@ const activeTag = makeTag(
   "Attacker.Active Damage",
   { layer: "pre_add" },
 );
-const fixedDamageTag = makeTag(9999, "Attacker.Active Damage.Fixed Damage", {
+const fixedDamageTag = makeTag(9999, "Attacker.Fixed Damage", {
   layer: "add",
 });
 const tentacleTag = makeTag(ATTACKER_TENTACLE_TAG_ID, "Attacker.Tentacle", {
@@ -195,7 +193,9 @@ console.log("\nUnit — Active Damage pool excludes Tentacle");
     [tentacleTag.id]: tentacleTag,
   };
   const pool = sumActiveDamagePool(ownerValues, tagsById);
-  assert(pool === 1500, `pool 1500 active + descendant, no Tentacle (got ${pool})`);
+  // Strict Active Damage family: Attacker.Fixed Damage is its own root and no
+  // longer rolls into this pool, so only the 1000 Active Damage scalar counts.
+  assert(pool === 1000, `pool 1000 active only, no Fixed/Tentacle (got ${pool})`);
 }
 
 console.log("\nUnit — scope split (team vs self)");

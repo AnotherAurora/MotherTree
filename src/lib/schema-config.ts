@@ -910,13 +910,6 @@ export const TABLE_CONFIGS: TableConfig[] = [
         formWidth: "half",
       },
       {
-        name: "exclusion_suffix",
-        label: "Exclude Tag",
-        type: "foreignKey",
-        foreignKey: { table: "tag", displayColumn: "tag_name" },
-        inlineEditable: true,
-      },
-      {
         name: "math_operation",
         label: "Math Operation",
         type: "enum",

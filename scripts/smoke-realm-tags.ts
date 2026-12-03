@@ -579,8 +579,6 @@ console.log("\nInbound interaction immunity for realm subjects");
     modifierTagName: "Support.Increase Gain.Shield",
     targetTagId: 9,
     targetTagName: "Defender.Shield",
-    exclusionTagId: null,
-    exclusionTagName: null,
     mathOperation: "add_scaled",
     defaultFactor: 1,
     buffTargetTypeRestriction: null,

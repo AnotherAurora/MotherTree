@@ -37,9 +37,8 @@ assert(
   "Support.Tentacle Damage Up.Fixed → Tentacle Damage Up",
 );
 assert(
-  effectLabelFromTagName("Attacker.Active Damage.Fixed Damage") ===
-    "Active Damage.Fixed Damage",
-  "Active Damage.Fixed Damage unchanged (not a trailing .Fixed suffix)",
+  effectLabelFromTagName("Attacker.Fixed Damage") === "Fixed Damage",
+  "Attacker.Fixed Damage → Fixed Damage",
 );
 assert(
   effectLabelFromTagName("Attacker.Active Damage") === "Active Damage",

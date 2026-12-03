@@ -77,7 +77,7 @@ Consumers of the engine:
 - `isAdditive`: default `true`. When `false`, same-tag post-pass merge multiplies (percent: product of `(1+v)` − 1).
 
 ### 2.4 `DefaultInteraction` (types.ts:205) — the global rulebook
-- `modifierTagId` / `modifierTagName`, `targetTagId` / `targetTagName`, `exclusionTagId` / `exclusionTagName`.
+- `modifierTagId` / `modifierTagName`, `targetTagId` / `targetTagName`.
 - `mathOperation`, `defaultFactor`, `buffTargetTypeRestriction: SourceType | null`.
 - `createsBase`, `amplifiesSubject`. Intended XOR. Effective classification in `applyInteractions` (`apply-interactions.ts:2582`):
   - create = `createsBase && !amplifiesSubject`
@@ -340,6 +340,8 @@ Uses the recorded `target_type=self` tag-54 amounts:
 - Additive merge into `Attacker.Non-Active Damage.Sacrifice` (tag 50).
 - **Current code applies no 75 cap** — `computeSacrificeAmount` uses the raw Birth Ritual value. See §11.
 
+> **Fixed Damage is a separate root:** after the `Attacker.Fixed Damage` rename, `isActiveDamageTagName` (prefix `Attacker.Active Damage`) no longer matches it, so Fixed Damage rows are excluded from the Hit-count (§6.6), AD→Bleed (§6.7), and Sacrifice (§6.8) pools. Subtags that need to stay in a family must be nested under that family's tag name.
+
 ### 6.9 Finalize
 `sumOwnerTotalsToTagMap` (apply-interactions.ts:2361) collapses every owner bucket into one value per tag using `combineSameTagScalar` / `is_additive`, then emits a `total` debug step per tag. This is `totalsByTagId`.
 
@@ -350,7 +352,6 @@ Uses the recorded `target_type=self` tag-54 amounts:
 ### 7.1 Matching
 - **Modifier: exact id only** (`tagsById[modifierTagId]`; `collectModifierManifestations` filters `m.tagId === modifierTagId`). A deeper modifier tag does not inherit a parent rule.
 - **Target: prefix inheritance** via `matchesDemandTag` (`matchingTargetTags`, apply-interactions.ts:1132). `creates_base` uses the **exact** `targetTagId` only (`targetsForInteraction`, apply-interactions.ts:456).
-- **Exclusion:** `isExcluded` excludes the tag and all descendants (apply-interactions.ts:1116).
 - Interactions **chain across passes** (e.g. Increase Gain → Support buff → damage); a later pass can read values written by an earlier one.
 
 ### 7.2 Existence gate
@@ -366,7 +367,7 @@ Only used for `Support.Debuff.Vulnerability → Attacker.Active Damage`. Once pe
 ### 7.5 `unique_scaling` local rows (`applyUniqueScalingInvents`, apply-interactions.ts:2011)
 One stored mode; patch-vs-invent is **inferred**:
 - **null `modifierTagId` + `dependencyStat` set** → always **invent** base-stat. `modifierValue` = parent ATM awakener stat (percent deps → `stat*100`); `factor` = raw `value_scalar` (never dep-scaled again). Default op `multiply_one_plus`, default factor `1`. Layer null → `add`.
-- **tag `modifierTagId`** → if a matching `tag_default_interaction` (exact modifier, prefix target, no exclusion) exists → **patch** (local op/factor/layer/disable/target_type win); else → **invent**. Invent modifier pool = **prefix** under the modifier tag (`Defender.Shield` includes `Defender.Shield.*`), scoped/combined like a normal modifier. Target = the attached manifestation only.
+- **tag `modifierTagId`** → if a matching `tag_default_interaction` (exact modifier, prefix target) exists → **patch** (local op/factor/layer/disable/target_type win); else → **invent**. Invent modifier pool = **prefix** under the modifier tag (`Defender.Shield` includes `Defender.Shield.*`), scoped/combined like a normal modifier. Target = the attached manifestation only.
 - Disable-only: matching default + `isDisabled` → cut the link; no default + disabled → no-op.
 - Does **not** grow the modifier; it reads the current modifier total in the chosen band.
 
@@ -429,7 +430,7 @@ Self-contained per-ATM bonus on the attached ATM's single-hit base. `modifierTag
 
 Cause→When pairs (trigger-condition.ts:42): `88→89`, `126→128`, `142→143`, `52→129`. `Pursuit (109→108)` is intentionally omitted.
 
-Presence triggers (`PRESENCE_TRIGGER_TAG_IDS`, trigger-condition.ts): when a listed tag has a non-zero Layer A total, its own id is set as a When count = `floor(total)` — cause id == When id. Currently only `178` (`Special.Posse.Drowned Innocence`), which gates Vortice rows `Attacker.Active Damage.Fixed Damage` (46) and `Support.Tentacle Damage Up.Fixed` (75). Because the posse row's `value_scalar` is doubled by Support.Double Posse, the gate count becomes 2 under that tag.
+Presence triggers (`PRESENCE_TRIGGER_TAG_IDS`, trigger-condition.ts): when a listed tag has a non-zero Layer A total, its own id is set as a When count = `floor(total)` — cause id == When id. Currently only `178` (`Special.Posse.Drowned Innocence`), which gates Vortice rows `Attacker.Fixed Damage` (46) and `Support.Tentacle Damage Up.Fixed` (75). Because the posse row's `value_scalar` is doubled by Support.Double Posse, the gate count becomes 2 under that tag.
 
 ---
 
@@ -455,6 +456,7 @@ Presence triggers (`PRESENCE_TRIGGER_TAG_IDS`, trigger-condition.ts): when a lis
 - **Relic** is exempt from the damage-dealer gate and is interaction-immune; **posse** is exempt from the gate but is a normal subject.
 - **Combo realm scaling** multiplies realm effective scalars by `chaosComboStacks`; non-chaos `realm.replace` keeps combo gates (family presence) but Primordia/chaos replacers zero the stacks.
 - **`enemy_max_hp`** rows are **never applied** — `evaluateManifestationApply` returns `{ applied: false, reason: "enemy_max_hp" }` before any other gate, so they never reach totals, provider pools, or Layer B. The records are retained for Search-page display only; `scaleValueScalar` still percent-ceils their `value_scalar` to 2 dp (a % of enemy max HP) for that display.
+- **No subtree exclusion:** `tag_default_interaction.exclusion_suffix` was removed. Amplify targets are pure prefix matches, so family carve-outs are expressed by tag naming (`Attacker.Fixed Damage` is a sibling root, not an excluded child of `Attacker.Active Damage`).
 
 ---
 

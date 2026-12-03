@@ -108,8 +108,6 @@ function makeInteraction(
   },
 ): DefaultInteraction {
   return {
-    exclusionTagId: null,
-    exclusionTagName: null,
     mathOperation: partial.mathOperation ?? "add_scaled",
     defaultFactor: partial.defaultFactor ?? 1,
     buffTargetTypeRestriction: null,

@@ -5,10 +5,12 @@ import type { Tag } from "@/lib/team-data/types";
  * Finalized damage channels. Each channel rolls up its exact tag plus all
  * descendants (`.child`) via `matchesDemandTag`. Root `Attacker.Non-Active
  * Damage` is included to cover its `.Bleed / .Counter / .Poison / .Sacrifice`
- * children (and any bare root scalar).
+ * children (and any bare root scalar). `Attacker.Fixed Damage` is its own root
+ * (no longer nested under Active Damage).
  */
 export const DAMAGE_CHANNEL_TAGS = [
   "Attacker.Active Damage",
+  "Attacker.Fixed Damage",
   "Attacker.Corrosion Damage",
   "Attacker.Ancient Embers Damage",
   "Attacker.Non-Active Damage",
@@ -29,7 +31,7 @@ export type TotalDamageResult = {
 };
 
 /**
- * Post-engine composite: sum finalized per-tag totals across the six damage
+ * Post-engine composite: sum finalized per-tag totals across the seven damage
  * channels. Display-only — never written back into `totalsByTagId`.
  */
 export function computeTotalDamage(

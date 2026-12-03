@@ -295,10 +295,9 @@ export type DefaultInteractionSummary = {
   modifier_tag_id: number;
   target_tag_id: number | null;
   math_operation: string;
-  exclusion_suffix: number | null;
 };
 
-/** Match target_tag exact or dotted prefix hierarchy, respecting exclusion suffix. */
+/** Match target_tag exact or dotted prefix hierarchy. */
 export function findMatchingDefaultInteraction(
   defaultInteractions: readonly DefaultInteractionSummary[],
   modifierTagId: number | null | undefined,
@@ -329,18 +328,6 @@ export function findMatchingDefaultInteraction(
       targetTagName === tdiTargetName ||
       targetTagName.startsWith(`${tdiTargetName}.`);
     if (!matches) continue;
-
-    // Check exclusion suffix
-    if (tdi.exclusion_suffix != null) {
-      const exclusionName = getName(tdi.exclusion_suffix);
-      if (
-        exclusionName &&
-        (targetTagName === exclusionName ||
-          targetTagName.startsWith(`${exclusionName}.`))
-      ) {
-        continue;
-      }
-    }
 
     return tdi;
   }

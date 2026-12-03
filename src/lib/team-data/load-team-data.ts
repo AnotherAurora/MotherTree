@@ -566,8 +566,7 @@ export async function fetchTeamData(
       creates_base,
       amplifies_subject,
       modifier_tag:tag!modifier_tag_id(id, tag_name, layer, is_percent, is_additive),
-      target_tag:tag!target_tag_id(id, tag_name, layer, is_percent, is_additive),
-      exclusion_tag:tag!exclusion_suffix(id, tag_name, layer, is_percent, is_additive)
+      target_tag:tag!target_tag_id(id, tag_name, layer, is_percent, is_additive)
     `,
     )
     .is("deleted_at", null);
@@ -1009,8 +1008,7 @@ export async function fetchTeamData(
   ).map((row) => {
     const modifierTag = parseTagRef(row.modifier_tag as TagRef);
     const targetTag = parseTagRef(row.target_tag as TagRef);
-    const exclusionTag = parseTagRef(row.exclusion_tag as TagRef);
-    collectTags(tagsById, modifierTag, targetTag, exclusionTag);
+    collectTags(tagsById, modifierTag, targetTag);
 
     return {
       id: row.id,
@@ -1018,8 +1016,6 @@ export async function fetchTeamData(
       modifierTagName: modifierTag?.tagName ?? "Unknown",
       targetTagId: targetTag?.id ?? null,
       targetTagName: targetTag?.tagName ?? "Unknown",
-      exclusionTagId: exclusionTag?.id ?? null,
-      exclusionTagName: exclusionTag?.tagName ?? null,
       mathOperation: row.math_operation,
       defaultFactor: row.default_factor,
       buffTargetTypeRestriction: row.buff_target_type_restriction,
