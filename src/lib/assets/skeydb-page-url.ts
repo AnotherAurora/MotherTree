@@ -9,6 +9,14 @@ const COLLECTION_BY_KIND: Record<SearchFromValue, string> = {
   covenant: "covenants",
 };
 
+/**
+ * MotherTree entities SKeyDB has not published a page for yet. Point them at the
+ * closest existing page instead of letting the generic slug 404.
+ */
+const PAGE_SLUG_OVERRIDES: Record<string, string> = {
+  "tulu: theophany": "tulu-godking",
+};
+
 function trimEdgeDashes(value: string): string {
   let start = 0;
   let end = value.length;
@@ -27,6 +35,10 @@ function trimEdgeDashes(value: string): string {
  */
 export function toSkeydbPageSlug(name: string): string {
   const normalizedName = name.trim().toLowerCase().replace(/^["']|["']$/g, "");
+  const override = PAGE_SLUG_OVERRIDES[normalizedName];
+  if (override) {
+    return override;
+  }
   return trimEdgeDashes(
     normalizedName
       .replace(/['"]/g, "")

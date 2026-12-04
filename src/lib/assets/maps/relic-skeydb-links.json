@@ -31,6 +31,14 @@
       "Gold": "relic-variant-0073"
     }
   },
+  "bird-eating spider": {
+    "slug": "bird-eating-spider",
+    "category": "ASTRAL_REIGN",
+    "variants": {
+      "Silver": "relic-variant-0606",
+      "Gold": "relic-variant-0607"
+    }
+  },
   "black candle": {
     "slug": "black-candle",
     "category": "ASTRAL_REIGN",
@@ -54,12 +62,44 @@
       "Gold": "relic-variant-0096"
     }
   },
+  "blooming hour": {
+    "slug": "blooming-hour",
+    "category": "ASTRAL_REIGN",
+    "variants": {
+      "Silver": "relic-variant-0584",
+      "Gold": "relic-variant-0585"
+    }
+  },
   "brand-new wallet": {
     "slug": "brand-new-wallet",
     "category": "ASTRAL_REIGN",
     "variants": {
       "Silver": "relic-variant-0101",
       "Gold": "relic-variant-0102"
+    }
+  },
+  "cabin chronometer": {
+    "slug": "cabin-chronometer",
+    "category": "ASTRAL_REIGN",
+    "variants": {
+      "Silver": "relic-variant-0609",
+      "Gold": "relic-variant-0610"
+    }
+  },
+  "candle tears": {
+    "slug": "candle-tears",
+    "category": "ASTRAL_REIGN",
+    "variants": {
+      "Silver": "relic-variant-0618",
+      "Gold": "relic-variant-0619"
+    }
+  },
+  "causality": {
+    "slug": "causality",
+    "category": "ASTRAL_REIGN",
+    "variants": {
+      "Silver": "relic-variant-0621",
+      "Gold": "relic-variant-0622"
     }
   },
   "celestial astrolabe": {
@@ -78,6 +118,14 @@
       "Gold": "relic-variant-0113"
     }
   },
+  "chronicle of changes": {
+    "slug": "chronicle-of-changes",
+    "category": "ASTRAL_REIGN",
+    "variants": {
+      "Silver": "relic-variant-0596",
+      "Gold": "relic-variant-0597"
+    }
+  },
   "chronometric device": {
     "slug": "chronometric-device",
     "category": "ASTRAL_REIGN",
@@ -92,6 +140,14 @@
     "variants": {
       "Silver": "relic-variant-0192",
       "Gold": "relic-variant-0193"
+    }
+  },
+  "crossed shears": {
+    "slug": "crossed-shears",
+    "category": "ASTRAL_REIGN",
+    "variants": {
+      "Silver": "relic-variant-0594",
+      "Gold": "relic-variant-0595"
     }
   },
   "dearest babe": {
@@ -141,6 +197,14 @@
       "Cursed": "relic-variant-0228"
     }
   },
+  "effective vision": {
+    "slug": "effective-vision",
+    "category": "ASTRAL_REIGN",
+    "variants": {
+      "Silver": "relic-variant-0590",
+      "Gold": "relic-variant-0591"
+    }
+  },
   "filigree agate": {
     "slug": "filigree-agate",
     "category": "ASTRAL_REIGN",
@@ -155,6 +219,14 @@
     "variants": {
       "Silver": "relic-variant-0242",
       "Gold": "relic-variant-0243"
+    }
+  },
+  "folded route": {
+    "slug": "folded-route",
+    "category": "ASTRAL_REIGN",
+    "variants": {
+      "Silver": "relic-variant-0600",
+      "Gold": "relic-variant-0601"
     }
   },
   "foreign stamp album": {
@@ -229,6 +301,14 @@
       "Gold": "relic-variant-0287"
     }
   },
+  "hyperspectrum": {
+    "slug": "hyperspectrum",
+    "category": "ASTRAL_REIGN",
+    "variants": {
+      "Silver": "relic-variant-0604",
+      "Gold": "relic-variant-0605"
+    }
+  },
   "hyperstring pocketwatch": {
     "slug": "hyperstring-pocketwatch",
     "category": "ASTRAL_REIGN",
@@ -266,6 +346,21 @@
     "variants": {
       "Silver": "relic-variant-0310",
       "Gold": "relic-variant-0311"
+    }
+  },
+  "kindly mineral": {
+    "slug": "kindly-mineral",
+    "category": "ASTRAL_REIGN",
+    "variants": {
+      "Silver": "relic-variant-0611",
+      "Gold": "relic-variant-0612"
+    }
+  },
+  "lady ian": {
+    "slug": "lady-ian",
+    "category": "ASTRAL_REIGN",
+    "variants": {
+      "Cursed": "relic-variant-0617"
     }
   },
   "laurel cufflinks": {
@@ -362,6 +457,14 @@
       "Cursed": "relic-variant-0377"
     }
   },
+  "old friend": {
+    "slug": "old-friend",
+    "category": "ASTRAL_REIGN",
+    "variants": {
+      "Silver": "relic-variant-0615",
+      "Gold": "relic-variant-0616"
+    }
+  },
   "omen ritual bird": {
     "slug": "omen-ritual-bird",
     "category": "ASTRAL_REIGN",
@@ -406,6 +509,14 @@
     "variants": {
       "Silver": "relic-variant-0401",
       "Gold": "relic-variant-0402"
+    }
+  },
+  "portable faith": {
+    "slug": "portable-faith",
+    "category": "ASTRAL_REIGN",
+    "variants": {
+      "Silver": "relic-variant-0592",
+      "Gold": "relic-variant-0593"
     }
   },
   "preserved butterfly": {
@@ -518,6 +629,14 @@
       "Cursed": "relic-variant-0458"
     }
   },
+  "sanguine glory": {
+    "slug": "sanguine-glory",
+    "category": "ASTRAL_REIGN",
+    "variants": {
+      "Silver": "relic-variant-0598",
+      "Gold": "relic-variant-0599"
+    }
+  },
   "serpent's husk": {
     "slug": "serpents-husk",
     "category": "ASTRAL_REIGN",
@@ -540,6 +659,13 @@
     "variants": {
       "Silver": "relic-variant-0474",
       "Gold": "relic-variant-0475"
+    }
+  },
+  "sinful smelting": {
+    "slug": "sinful-smelting",
+    "category": "ASTRAL_REIGN",
+    "variants": {
+      "Cursed": "relic-variant-0608"
     }
   },
   "solar disc": {
@@ -566,6 +692,14 @@
       "Gold": "relic-variant-0485"
     }
   },
+  "spyglass": {
+    "slug": "spyglass",
+    "category": "ASTRAL_REIGN",
+    "variants": {
+      "Silver": "relic-variant-0602",
+      "Gold": "relic-variant-0603"
+    }
+  },
   "stellar brew": {
     "slug": "stellar-brew",
     "category": "ASTRAL_REIGN",
@@ -582,11 +716,35 @@
       "Gold": "relic-variant-0493"
     }
   },
+  "sunken artifact": {
+    "slug": "sunken-artifact",
+    "category": "ASTRAL_REIGN",
+    "variants": {
+      "Silver": "relic-variant-0586",
+      "Gold": "relic-variant-0587"
+    }
+  },
   "swarm mind": {
     "slug": "swarm-mind",
     "category": "ASTRAL_REIGN",
     "variants": {
       "Cursed": "relic-variant-0498"
+    }
+  },
+  "swelling chorus": {
+    "slug": "swelling-chorus",
+    "category": "ASTRAL_REIGN",
+    "variants": {
+      "Silver": "relic-variant-0613",
+      "Gold": "relic-variant-0614"
+    }
+  },
+  "thought shuttle": {
+    "slug": "thought-shuttle",
+    "category": "ASTRAL_REIGN",
+    "variants": {
+      "Silver": "relic-variant-0588",
+      "Gold": "relic-variant-0589"
     }
   },
   "tilted scales": {
@@ -689,6 +847,13 @@
     "category": "ASTRAL_REIGN",
     "variants": {
       "Cursed": "relic-variant-0540"
+    }
+  },
+  "weathervane": {
+    "slug": "weathervane",
+    "category": "ASTRAL_REIGN",
+    "variants": {
+      "Cursed": "relic-variant-0620"
     }
   },
   "weeping pipe": {

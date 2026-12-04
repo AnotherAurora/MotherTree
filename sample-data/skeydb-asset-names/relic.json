@@ -12,6 +12,9 @@
     "name": "Arcane Gloves"
   },
   {
+    "name": "Bird-Eating Spider"
+  },
+  {
     "name": "Black Candle"
   },
   {
@@ -21,7 +24,19 @@
     "name": "Bloody Pebble"
   },
   {
+    "name": "Blooming Hour"
+  },
+  {
     "name": "Brand-New Wallet"
+  },
+  {
+    "name": "Cabin Chronometer"
+  },
+  {
+    "name": "Candle Tears"
+  },
+  {
+    "name": "Causality"
   },
   {
     "name": "Celestial Astrolabe"
@@ -30,10 +45,16 @@
     "name": "Chant of the Tides"
   },
   {
+    "name": "Chronicle of Changes"
+  },
+  {
     "name": "Chronometric Device"
   },
   {
     "name": "Crimson Brooch"
+  },
+  {
+    "name": "Crossed Shears"
   },
   {
     "name": "Dearest Babe"
@@ -54,10 +75,16 @@
     "name": "Eerie Hook"
   },
   {
+    "name": "Effective Vision"
+  },
+  {
     "name": "Filigree Agate"
   },
   {
     "name": "Fleeting Beauty"
+  },
+  {
+    "name": "Folded Route"
   },
   {
     "name": "Foreign Stamp Album"
@@ -87,6 +114,9 @@
     "name": "Highest Honor"
   },
   {
+    "name": "Hyperspectrum"
+  },
+  {
     "name": "Hyperstring Pocketwatch"
   },
   {
@@ -100,6 +130,12 @@
   },
   {
     "name": "Kaleidoscope"
+  },
+  {
+    "name": "Kindly Mineral"
+  },
+  {
+    "name": "Lady Ian"
   },
   {
     "name": "Laurel Cufflinks"
@@ -138,6 +174,9 @@
     "name": "Nightmare Manifest"
   },
   {
+    "name": "Old Friend"
+  },
+  {
     "name": "Omen Ritual Bird"
   },
   {
@@ -154,6 +193,9 @@
   },
   {
     "name": "Plague Record"
+  },
+  {
+    "name": "Portable Faith"
   },
   {
     "name": "Preserved Butterfly"
@@ -198,6 +240,9 @@
     "name": "Salvific Limb"
   },
   {
+    "name": "Sanguine Glory"
+  },
+  {
     "name": "Serpent's Husk"
   },
   {
@@ -205,6 +250,9 @@
   },
   {
     "name": "Silver Tongue"
+  },
+  {
+    "name": "Sinful Smelting"
   },
   {
     "name": "Solar Disc"
@@ -216,13 +264,25 @@
     "name": "Spatial Deflector"
   },
   {
+    "name": "Spyglass"
+  },
+  {
     "name": "Stellar Brew"
   },
   {
     "name": "Submersible Helm"
   },
   {
+    "name": "Sunken Artifact"
+  },
+  {
     "name": "Swarm Mind"
+  },
+  {
+    "name": "Swelling Chorus"
+  },
+  {
+    "name": "Thought Shuttle"
   },
   {
     "name": "Tilted Scales"
@@ -262,6 +322,9 @@
   },
   {
     "name": "Wailing Bell"
+  },
+  {
+    "name": "Weathervane"
   },
   {
     "name": "Weeping Pipe"
