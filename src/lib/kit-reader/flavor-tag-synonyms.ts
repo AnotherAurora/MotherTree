@@ -85,6 +85,7 @@ export const FLAVOR_TAG_SYNONYMS: readonly FlavorTagSynonym[] = [
   { flavor: "Discover", tagName: "Support.Discover" },
   { flavor: "Hand Size", tagName: "Support.Hand Size" },
   { flavor: "Hand Limit", tagName: "Support.Hand Size" },
+  { flavor: "Crimson Frenzy", tagName: "Support.Crimson Frenzy" },
   { flavor: "Crimson Furnace", tagName: "Support.Crimson Furnace" },
   { flavor: "Fiamma", tagName: "Support.Fiamma" },
   { flavor: "Additional Instance", tagName: "Support.Additional Instance" },

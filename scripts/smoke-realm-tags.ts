@@ -372,7 +372,7 @@ console.log("\nTwo chaos + ultra — combo ×2");
   assert(scaled === 20, "combo ×2 → 20");
 }
 
-console.log("\nFiesta two-row + pure double");
+console.log("\nCrimson Frenzy two-row + pure double");
 {
   const awakeners = [
     makeAwakener({ id: 1, realmId: PROPAGATION_CARO, realmMastery: 434 }),
@@ -386,7 +386,7 @@ console.log("\nFiesta two-row + pure double");
     id: 19,
     realmId: PROPAGATION_CARO,
     tagId: 69,
-    tagName: "Support.Propagation Fiesta",
+    tagName: "Support.Crimson Frenzy",
     valueScalar: 20,
     requiredRealmMode: "present",
     pureBonusTarget: "none",
@@ -395,7 +395,7 @@ console.log("\nFiesta two-row + pure double");
     id: 51,
     realmId: PROPAGATION_CARO,
     tagId: 69,
-    tagName: "Support.Propagation Fiesta",
+    tagName: "Support.Crimson Frenzy",
     valueScalar: 0.01,
     dependencyStat: "realm_mastery",
     requiredRealmMode: "present",
@@ -406,11 +406,14 @@ console.log("\nFiesta two-row + pure double");
     realmMasteryTotal: sumTeamRealmMastery(awakeners),
   };
   const byId = buildAwakenersById(awakeners);
-  assert(scaleRealmValueScalar(base, opts, false, byId) === 20, "fiesta base 20");
+  assert(
+    scaleRealmValueScalar(base, opts, false, byId) === 20,
+    "crimson frenzy base 20",
+  );
   // ceil(0.01 * 2 * 434) = ceil(8.68) = 9
   assert(
     scaleRealmValueScalar(rm, opts, false, byId) === 9,
-    "fiesta RM pure: ceil(0.01*2*434)=9",
+    "crimson frenzy RM pure: ceil(0.01*2*434)=9",
   );
 }
 
@@ -428,7 +431,7 @@ console.log("\nRM value itself ceils before scale");
     id: 52,
     realmId: PROPAGATION_CARO,
     tagId: 69,
-    tagName: "Support.Propagation Fiesta",
+    tagName: "Support.Crimson Frenzy",
     valueScalar: 2,
     dependencyStat: "realm_mastery",
     requiredRealmMode: "present",
@@ -442,7 +445,7 @@ console.log("\nRM value itself ceils before scale");
   // Without RM ceil: ceil(2*8.1)=17; with ceil(RM)=9 → ceil(2*9)=18
   assert(
     scaleRealmValueScalar(rm, opts, false, byId) === 18,
-    "fiesta RM 8.1→9 then ceil(2*9)=18",
+    "crimson frenzy RM 8.1→9 then ceil(2*9)=18",
   );
 }
 

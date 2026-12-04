@@ -37,21 +37,24 @@ export const RTM_PROP_BASE_EMBRYO_FUSION_REGEN_SCALAR = 50;
 export const RTM_PROP_BASE_CRIMSON_FURNACE_REGEN_ID = 21;
 export const RTM_PROP_BASE_CRIMSON_FURNACE_REGEN_RATE = 0.1;
 
-/** RTM 19 — Base Propagation Fiesta (flat). */
-export const RTM_BASE_PROPAGATION_FIESTA_ID = 19;
-export const RTM_BASE_PROPAGATION_FIESTA_SCALAR = 20;
+/** RTM 19 — Base Crimson Frenzy (flat). */
+export const RTM_BASE_CRIMSON_FRENZY_ID = 19;
+export const RTM_BASE_CRIMSON_FRENZY_SCALAR = 20;
 
-/** RTM 51 — Propagation Fiesta × Realm Mastery (Pure doubles value_scalar). */
-export const RTM_PROPAGATION_FIESTA_FROM_RM_ID = 51;
-export const RTM_PROPAGATION_FIESTA_FROM_RM_RATE = 0.01;
+/** RTM 51 — Crimson Frenzy × Realm Mastery (Pure doubles value_scalar). */
+export const RTM_CRIMSON_FRENZY_FROM_RM_ID = 51;
+export const RTM_CRIMSON_FRENZY_FROM_RM_RATE = 0.01;
 
-/** RTM 22 — Base Propagule Embryo's Propagation Fiesta (flat). */
-export const RTM_BASE_PROPAGULE_FIESTA_ID = 22;
-export const RTM_BASE_PROPAGULE_FIESTA_SCALAR = 40;
+/** RTM 22 — Base Propagule Embryo's Crimson Frenzy (flat). */
+export const RTM_BASE_PROPAGULE_CRIMSON_FRENZY_ID = 22;
+export const RTM_BASE_PROPAGULE_CRIMSON_FRENZY_SCALAR = 40;
 
-/** RTM 52 — Propagule Fiesta × Realm Mastery (Pure doubles value_scalar). */
-export const RTM_PROPAGULE_FIESTA_FROM_RM_ID = 52;
-export const RTM_PROPAGULE_FIESTA_FROM_RM_RATE = 0.02;
+/**
+ * RTM 52 — Propagule Crimson Frenzy × Realm Mastery
+ * (Pure doubles value_scalar).
+ */
+export const RTM_PROPAGULE_CRIMSON_FRENZY_FROM_RM_ID = 52;
+export const RTM_PROPAGULE_CRIMSON_FRENZY_FROM_RM_RATE = 0.02;
 
 export type CaroRealmMode = "caro" | "propagation";
 
@@ -77,16 +80,16 @@ export type CaroRealmCalculatorResult = {
   baseStr: number;
   strFromRm: number;
   totalStr: number;
-  basePropagationFiesta: number;
-  propagationFiestaFromRm: number;
-  /** Extra Realm Mastery so Propagation Fiesta from RM rises by 1. */
-  rmNeededForNextPropagationFiesta: number;
-  totalPropagationFiesta: number;
-  basePropaguleFiesta: number;
-  propaguleFiestaFromRm: number;
-  /** Extra Realm Mastery so Embryo (propagule) Fiesta from RM rises by 1. */
-  rmNeededForNextPropaguleFiesta: number;
-  totalPropaguleFiesta: number;
+  baseCrimsonFrenzy: number;
+  crimsonFrenzyFromRm: number;
+  /** Extra Realm Mastery so Crimson Frenzy from RM rises by 1. */
+  rmNeededForNextCrimsonFrenzy: number;
+  totalCrimsonFrenzy: number;
+  basePropaguleCrimsonFrenzy: number;
+  propaguleCrimsonFrenzyFromRm: number;
+  /** Extra RM so Embryo (propagule) Crimson Frenzy from RM rises by 1. */
+  rmNeededForNextPropaguleCrimsonFrenzy: number;
+  totalPropaguleCrimsonFrenzy: number;
 };
 
 /**
@@ -224,68 +227,68 @@ export function computeDevourStrFromRm(
 }
 
 /** RTM 19 */
-export function computeBasePropagationFiesta(): number {
-  return RTM_BASE_PROPAGATION_FIESTA_SCALAR;
+export function computeBaseCrimsonFrenzy(): number {
+  return RTM_BASE_CRIMSON_FRENZY_SCALAR;
 }
 
 /** RTM 51 — Pure doubles value_scalar; RM ceiled first. */
-export function computePropagationFiestaFromRm(
+export function computeCrimsonFrenzyFromRm(
   realmMastery: number,
   isPure: boolean,
 ): number {
   const rateMult = isPure ? 2 : 1;
   const rm = Math.max(0, ceilRealmMastery(realmMastery));
-  return Math.ceil(RTM_PROPAGATION_FIESTA_FROM_RM_RATE * rm * rateMult);
+  return Math.ceil(RTM_CRIMSON_FRENZY_FROM_RM_RATE * rm * rateMult);
 }
 
-/** Extra Realm Mastery so Propagation Fiesta from RM rises by 1 (never 0). */
-export function computeRmNeededForNextPropagationFiesta(
+/** Extra Realm Mastery so Crimson Frenzy from RM rises by 1 (never 0). */
+export function computeRmNeededForNextCrimsonFrenzy(
   realmMastery: number,
   isPure: boolean,
 ): number {
   const rateMult = isPure ? 2 : 1;
   return rmNeededForNextStep(
     realmMastery,
-    RTM_PROPAGATION_FIESTA_FROM_RM_RATE * rateMult,
+    RTM_CRIMSON_FRENZY_FROM_RM_RATE * rateMult,
   );
 }
 
 /** RTM 22 */
-export function computeBasePropaguleFiesta(): number {
-  return RTM_BASE_PROPAGULE_FIESTA_SCALAR;
+export function computeBasePropaguleCrimsonFrenzy(): number {
+  return RTM_BASE_PROPAGULE_CRIMSON_FRENZY_SCALAR;
 }
 
 /** RTM 52 — Pure doubles value_scalar; RM ceiled first. */
-export function computePropaguleFiestaFromRm(
+export function computePropaguleCrimsonFrenzyFromRm(
   realmMastery: number,
   isPure: boolean,
 ): number {
   const rateMult = isPure ? 2 : 1;
   const rm = Math.max(0, ceilRealmMastery(realmMastery));
-  return Math.ceil(RTM_PROPAGULE_FIESTA_FROM_RM_RATE * rm * rateMult);
+  return Math.ceil(RTM_PROPAGULE_CRIMSON_FRENZY_FROM_RM_RATE * rm * rateMult);
 }
 
-/** Extra Realm Mastery so Embryo (propagule) Fiesta from RM rises by 1 (never 0). */
-export function computeRmNeededForNextPropaguleFiesta(
+/** Extra RM so Embryo (propagule) Crimson Frenzy from RM rises by 1 (never 0). */
+export function computeRmNeededForNextPropaguleCrimsonFrenzy(
   realmMastery: number,
   isPure: boolean,
 ): number {
   const rateMult = isPure ? 2 : 1;
   return rmNeededForNextStep(
     realmMastery,
-    RTM_PROPAGULE_FIESTA_FROM_RM_RATE * rateMult,
+    RTM_PROPAGULE_CRIMSON_FRENZY_FROM_RM_RATE * rateMult,
   );
 }
 
-const ZERO_FIESTA = {
-  basePropagationFiesta: 0,
-  propagationFiestaFromRm: 0,
-  rmNeededForNextPropagationFiesta: 0,
-  totalPropagationFiesta: 0,
-  basePropaguleFiesta: 0,
-  propaguleFiestaFromRm: 0,
-  rmNeededForNextPropaguleFiesta: 0,
-  totalPropaguleFiesta: 0,
+const ZERO_CRIMSON_FRENZY = {
+  baseCrimsonFrenzy: 0,
+  crimsonFrenzyFromRm: 0,
+  rmNeededForNextCrimsonFrenzy: 0,
+  totalCrimsonFrenzy: 0,
+  basePropaguleCrimsonFrenzy: 0,
+  propaguleCrimsonFrenzyFromRm: 0,
+  rmNeededForNextPropaguleCrimsonFrenzy: 0,
+  totalPropaguleCrimsonFrenzy: 0,
 } as const;
 
 const ZERO_DEVOUR = {
@@ -319,20 +322,20 @@ export function computeCaroRealmCalculator(
       teamMaxHp,
       currentHp,
     );
-    const basePropagationFiesta = computeBasePropagationFiesta();
-    const propagationFiestaFromRm = computePropagationFiestaFromRm(
+    const baseCrimsonFrenzy = computeBaseCrimsonFrenzy();
+    const crimsonFrenzyFromRm = computeCrimsonFrenzyFromRm(
       input.realmMastery,
       isPure,
     );
-    const rmNeededForNextPropagationFiesta =
-      computeRmNeededForNextPropagationFiesta(input.realmMastery, isPure);
-    const basePropaguleFiesta = computeBasePropaguleFiesta();
-    const propaguleFiestaFromRm = computePropaguleFiestaFromRm(
+    const rmNeededForNextCrimsonFrenzy =
+      computeRmNeededForNextCrimsonFrenzy(input.realmMastery, isPure);
+    const basePropaguleCrimsonFrenzy = computeBasePropaguleCrimsonFrenzy();
+    const propaguleCrimsonFrenzyFromRm = computePropaguleCrimsonFrenzyFromRm(
       input.realmMastery,
       isPure,
     );
-    const rmNeededForNextPropaguleFiesta =
-      computeRmNeededForNextPropaguleFiesta(input.realmMastery, isPure);
+    const rmNeededForNextPropaguleCrimsonFrenzy =
+      computeRmNeededForNextPropaguleCrimsonFrenzy(input.realmMastery, isPure);
 
     return {
       mode,
@@ -342,14 +345,15 @@ export function computeCaroRealmCalculator(
       baseCrimsonFurnaceRegen,
       battleEndCrimsonFurnaceGain: 0,
       ...ZERO_DEVOUR,
-      basePropagationFiesta,
-      propagationFiestaFromRm,
-      rmNeededForNextPropagationFiesta,
-      totalPropagationFiesta: basePropagationFiesta + propagationFiestaFromRm,
-      basePropaguleFiesta,
-      propaguleFiestaFromRm,
-      rmNeededForNextPropaguleFiesta,
-      totalPropaguleFiesta: basePropaguleFiesta + propaguleFiestaFromRm,
+      baseCrimsonFrenzy,
+      crimsonFrenzyFromRm,
+      rmNeededForNextCrimsonFrenzy,
+      totalCrimsonFrenzy: baseCrimsonFrenzy + crimsonFrenzyFromRm,
+      basePropaguleCrimsonFrenzy,
+      propaguleCrimsonFrenzyFromRm,
+      rmNeededForNextPropaguleCrimsonFrenzy,
+      totalPropaguleCrimsonFrenzy:
+        basePropaguleCrimsonFrenzy + propaguleCrimsonFrenzyFromRm,
     };
   }
 
@@ -388,6 +392,6 @@ export function computeCaroRealmCalculator(
     baseStr,
     strFromRm,
     totalStr: Math.ceil(baseStr + strFromRm),
-    ...ZERO_FIESTA,
+    ...ZERO_CRIMSON_FRENZY,
   };
 }

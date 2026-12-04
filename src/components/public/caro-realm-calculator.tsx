@@ -363,23 +363,23 @@ export function CaroRealmCalculator() {
           {isPropagation ? (
             <div className="mt-2 space-y-2 border-t border-[var(--mt-border)]/40 pt-3">
               <h4 className="text-sm font-medium text-[var(--mt-ink-muted)]">
-                Team Propagation Fiesta
+                Team Crimson Frenzy
               </h4>
               <CalculatorStatRow
-                label="Base Propagation Fiesta:"
-                value={formatScalar(result.basePropagationFiesta)}
+                label="Base Crimson Frenzy:"
+                value={formatScalar(result.baseCrimsonFrenzy)}
               />
               <CalculatorStatRow
-                label="Propagation Fiesta from RM:"
-                value={formatScalar(result.propagationFiestaFromRm)}
+                label="Crimson Frenzy from RM:"
+                value={formatScalar(result.crimsonFrenzyFromRm)}
               />
               <CalculatorStatRow
                 label="RM needed for +1:"
-                value={formatScalar(result.rmNeededForNextPropagationFiesta)}
+                value={formatScalar(result.rmNeededForNextCrimsonFrenzy)}
               />
               <CalculatorStatRow
-                label="Total Propagation Fiesta:"
-                value={formatScalar(result.totalPropagationFiesta)}
+                label="Total Crimson Frenzy:"
+                value={formatScalar(result.totalCrimsonFrenzy)}
               />
             </div>
           ) : null}
@@ -388,23 +388,23 @@ export function CaroRealmCalculator() {
         {isPropagation ? (
           <div className="space-y-2 border-t border-[var(--mt-border)]/40 pt-3">
             <h3 className="font-[family-name:var(--font-mother-display)] text-xl font-semibold tracking-tight text-[var(--mt-ink)]">
-              Embryo Propagation Fiesta Values
+              Embryo Crimson Frenzy Values
             </h3>
             <CalculatorStatRow
               label="Base Embryo:"
-              value={formatScalar(result.basePropaguleFiesta)}
+              value={formatScalar(result.basePropaguleCrimsonFrenzy)}
             />
             <CalculatorStatRow
               label="Embryo from RM:"
-              value={formatScalar(result.propaguleFiestaFromRm)}
+              value={formatScalar(result.propaguleCrimsonFrenzyFromRm)}
             />
             <CalculatorStatRow
               label="RM needed for +1:"
-              value={formatScalar(result.rmNeededForNextPropaguleFiesta)}
+              value={formatScalar(result.rmNeededForNextPropaguleCrimsonFrenzy)}
             />
             <CalculatorStatRow
               label="Total Embryo:"
-              value={formatScalar(result.totalPropaguleFiesta)}
+              value={formatScalar(result.totalPropaguleCrimsonFrenzy)}
             />
           </div>
         ) : (
