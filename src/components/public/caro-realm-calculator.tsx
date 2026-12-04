@@ -17,6 +17,9 @@ import {
   computeCaroRealmCalculator,
   type CaroRealmMode,
 } from "@/lib/path-carver/caro-realm-calculator";
+import {
+  PURE_REALM_MASTERY_BONUS_NOTE,
+} from "@/lib/path-carver/pure-realm-mastery-bonus";
 import { cn } from "@/lib/utils";
 
 const STORAGE_KEY = "mt.calculators.caro-realm";
@@ -318,25 +321,32 @@ export function CaroRealmCalculator() {
         </div>
 
         {!state.primordiaChaos ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <label
-              htmlFor={`${baseId}-pure`}
-              className="min-w-[11rem] text-base text-[var(--mt-ink)]"
-            >
-              Pure Realm:
-            </label>
-            <input
-              id={`${baseId}-pure`}
-              type="checkbox"
-              checked={state.pureRealm}
-              onChange={(e) =>
-                setState((prev) => ({
-                  ...prev,
-                  pureRealm: e.target.checked,
-                }))
-              }
-              className="size-4 accent-[var(--mt-ember)]"
-            />
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <label
+                htmlFor={`${baseId}-pure`}
+                className="min-w-[11rem] text-base text-[var(--mt-ink)]"
+              >
+                Pure Realm:
+              </label>
+              <input
+                id={`${baseId}-pure`}
+                type="checkbox"
+                checked={state.pureRealm}
+                onChange={(e) =>
+                  setState((prev) => ({
+                    ...prev,
+                    pureRealm: e.target.checked,
+                  }))
+                }
+                className="size-4 accent-[var(--mt-ember)]"
+              />
+            </div>
+            {result.realmMasteryBonus > 0 ? (
+              <p className="text-sm text-[var(--mt-ink-muted)]">
+                {PURE_REALM_MASTERY_BONUS_NOTE}
+              </p>
+            ) : null}
           </div>
         ) : null}
       </div>

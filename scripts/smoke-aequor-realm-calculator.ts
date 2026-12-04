@@ -142,6 +142,7 @@ console.log("\nIntegration — amp 0.5 + pure RM");
   assert(r.totalRedTentacleAttack === 0.5 + 0.4, "red total with pure RM");
   assert(r.mode === "aequor", "default mode aequor");
   assert(r.redTentacleDamageFromRm === 0, "aequor has no red damage from RM");
+  assert(r.realmMasteryBonus === 0, "base aequor has no Pure Realm RM bonus");
 }
 
 console.log("\nBenthos RTM shields / damage from RM");
@@ -217,6 +218,7 @@ console.log("\nIntegration — benthos tentacle matches smoke-base-tentacle");
   assert(r.baseRedTentacleAttack === 1, "RTM36 base 1");
   assert(r.redTentacleAttackFromRm === 0, "benthos no attack from RM");
   assert(r.totalRedTentacleAttack === 1, "benthos attack total = base");
+  assert(r.realmMasteryBonus === 0, "benthos not pure → no RM bonus");
 }
 
 console.log("\nIntegration — benthos amp 1.0 + pure RM");
@@ -246,22 +248,26 @@ console.log("\nIntegration — benthos amp 1.0 + pure RM");
     `RTM34 × 250 → 313 (got ${r.baseRedTentacleDamage})`,
   );
   assert(
-    r.redTentacleDamageFromRm === 125,
-    `RTM44 pure × 250 → 125 (got ${r.redTentacleDamageFromRm})`,
+    r.redTentacleDamageFromRm === 158,
+    `RTM44 pure RM 1000+250 → 158 (got ${r.redTentacleDamageFromRm})`,
   );
   assert(
-    r.redTentacleDamageFromRmMultiplier === 0.5,
-    `RTM44 pure mult 0.5 (got ${r.redTentacleDamageFromRmMultiplier})`,
+    r.redTentacleDamageFromRmMultiplier === 0.63,
+    `RTM44 pure mult RM 1000+250 → 0.63 (got ${r.redTentacleDamageFromRmMultiplier})`,
   );
   assert(
-    r.totalRedTentacleDamage === 313 + 125,
+    r.totalRedTentacleDamage === 313 + 158,
     "total red = base + from RM",
   );
   assert(
-    r.totalWhiteTentacleShield === 390 + 780,
-    "white total with pure RM",
+    r.totalWhiteTentacleShield === 390 + 975,
+    "white total with pure RM 1000+250",
   );
   assert(r.baseRedTentacleAttack === 1, "attack stays RTM36");
+  assert(
+    r.realmMasteryBonus === 250,
+    "benthos pure adds 250 Realm Mastery",
+  );
 }
 
 console.log("\nAll aequor-realm-calculator smoke checks passed.\n");

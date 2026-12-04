@@ -257,6 +257,7 @@ console.log("\nIntegration — 0 HP + pure + RM");
   });
   assert(r.missingHpFraction === 1, "L=1");
   assert(r.isPure === true, "pure");
+  assert(r.realmMasteryBonus === 0, "base caro has no Pure Realm RM bonus");
   assert(r.baseEmbryoFusionRegen === 60, "embryo 60");
   assert(r.baseCrimsonFurnaceRegen === 600, "furnace pure 600");
   assert(r.baseShield === 800, "shield 800");
@@ -312,25 +313,50 @@ console.log("\nIntegration — Propagation mode");
   });
   assert(r.mode === "propagation", "mode");
   assert(r.missingHpFraction === 0.4, "L=0.4");
+  assert(r.realmMasteryBonus === 250, "propagation pure adds 250 RM");
   assert(r.baseEmbryoFusionRegen === 70, "embryo ceil(50*1.4)=70");
   assert(r.baseCrimsonFurnaceRegen === 400, "furnace 10% of 4000");
   assert(r.battleEndCrimsonFurnaceGain === 0, "no battle-end row");
   assert(r.totalShield === 0, "no devour");
   assert(r.totalStr === 0, "no devour str");
   assert(r.baseCrimsonFrenzy === 20, "crimson frenzy base 20");
-  assert(r.crimsonFrenzyFromRm === 9, "crimson frenzy RM pure 9");
+  assert(
+    r.crimsonFrenzyFromRm === 14,
+    "crimson frenzy RM 434+250 pure → 14",
+  );
   assert(
     r.rmNeededForNextCrimsonFrenzy === 17,
     "crimson frenzy RM-needed pure 17",
   );
-  assert(r.totalCrimsonFrenzy === 29, "crimson frenzy total 29");
+  assert(r.totalCrimsonFrenzy === 34, "crimson frenzy total 34");
   assert(r.basePropaguleCrimsonFrenzy === 40, "propagule base 40");
-  assert(r.propaguleCrimsonFrenzyFromRm === 18, "propagule RM pure 18");
+  assert(
+    r.propaguleCrimsonFrenzyFromRm === 28,
+    "propagule RM 434+250 pure → 28",
+  );
   assert(
     r.rmNeededForNextPropaguleCrimsonFrenzy === 17,
     "propagule RM-needed pure 17",
   );
-  assert(r.totalPropaguleCrimsonFrenzy === 58, "propagule total 58");
+  assert(r.totalPropaguleCrimsonFrenzy === 68, "propagule total 68");
+}
+
+console.log("\nIntegration — Propagation not pure");
+{
+  const r = computeCaroRealmCalculator({
+    mode: "propagation",
+    teamMaxHp: 10_000,
+    currentHp: 6_000,
+    realmMastery: 434,
+    primordiaChaos: false,
+    pureRealm: false,
+  });
+  assert(r.realmMasteryBonus === 0, "propagation not pure → no RM bonus");
+  assert(r.crimsonFrenzyFromRm === 5, "crimson frenzy RM 434 not pure → 5");
+  assert(
+    r.propaguleCrimsonFrenzyFromRm === 9,
+    "propagule RM 434 not pure → 9",
+  );
 }
 
 console.log("\nAll caro-realm-calculator smoke checks passed.\n");

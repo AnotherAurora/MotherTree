@@ -5,6 +5,9 @@ import {
 } from "@/lib/path-carver/base-tentacle-damage";
 import { ceilRealmMastery } from "@/lib/path-carver/effective-value-scalar";
 import { TEAM_SLOT_COUNT } from "@/lib/path-carver/keyflare-harmony";
+import {
+  resolvePureRealmMasteryBonus,
+} from "@/lib/path-carver/pure-realm-mastery-bonus";
 import { DEFAULT_ACCOUNT_LEVEL } from "@/lib/path-carver/team-max-hp";
 
 /** RTM 28 — Support.Multiply Tentacle Damage (flat). */
@@ -76,6 +79,8 @@ export type AequorRealmCalculatorResult = {
   mode: AequorRealmMode;
   chaosComboStacks: number;
   isPure: boolean;
+  /** Flat Realm Mastery added by Pure Realm (Benthos only). */
+  realmMasteryBonus: number;
   effectiveAtks: number[];
   tentacle: BaseTentacleDamageBreakdown;
   baseRedTentacleDamage: number;
@@ -217,6 +222,11 @@ export function computeAequorRealmCalculator(
 ): AequorRealmCalculatorResult {
   const mode: AequorRealmMode = input.mode === "benthos" ? "benthos" : "aequor";
   const { chaosComboStacks, isPure } = resolveAequorRealmFlags(input);
+  const realmMasteryBonus = resolvePureRealmMasteryBonus(
+    isPure,
+    mode === "benthos",
+  );
+  const effectiveRealmMastery = input.realmMastery + realmMasteryBonus;
 
   const slots = input.atkSlots.slice(0, TEAM_SLOT_COUNT);
   while (slots.length < TEAM_SLOT_COUNT) {
@@ -249,12 +259,12 @@ export function computeAequorRealmCalculator(
   if (mode === "benthos") {
     const redTentacleDamageFromRmMultiplier =
       computeBenthosRedTentacleDamageFromRmMultiplier(
-        input.realmMastery,
+        effectiveRealmMastery,
         isPure,
       );
     const redTentacleDamageFromRm = computeBenthosRedTentacleDamageFromRm(
       tentacle.valueScalar,
-      input.realmMastery,
+      effectiveRealmMastery,
       isPure,
     );
     const baseWhiteTentacleShield = computeBenthosBaseWhiteTentacleShield(
@@ -262,7 +272,7 @@ export function computeAequorRealmCalculator(
     );
     const whiteTentacleShieldFromRm = computeBenthosWhiteTentacleShieldFromRm(
       input.teamMaxHp,
-      input.realmMastery,
+      effectiveRealmMastery,
       isPure,
     );
     const baseRedTentacleAttack = RTM_BENTHOS_BASE_RED_TENTACLE_ATTACK_SCALAR;
@@ -271,6 +281,7 @@ export function computeAequorRealmCalculator(
       mode,
       chaosComboStacks,
       isPure,
+      realmMasteryBonus,
       effectiveAtks,
       tentacle,
       baseRedTentacleDamage,
@@ -305,6 +316,7 @@ export function computeAequorRealmCalculator(
     mode,
     chaosComboStacks,
     isPure,
+    realmMasteryBonus,
     effectiveAtks,
     tentacle,
     baseRedTentacleDamage,

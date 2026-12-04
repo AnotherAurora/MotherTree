@@ -1,4 +1,7 @@
 import { ceilRealmMastery } from "@/lib/path-carver/effective-value-scalar";
+import {
+  resolvePureRealmMasteryBonus,
+} from "@/lib/path-carver/pure-realm-mastery-bonus";
 import { rmNeededForNextStep } from "@/lib/path-carver/realm-rm-needed";
 
 export type UltraRealmMode = "ultra" | "singularity";
@@ -47,6 +50,8 @@ export type ComputeUltraRealmCalculatorInput = {
 export type UltraRealmCalculatorResult = {
   chaosComboStacks: number;
   isPure: boolean;
+  /** Flat Realm Mastery added by Pure Realm (Singularity only). */
+  realmMasteryBonus: number;
   insightChance: number;
   enemyStrDown: number;
   teamStrUp: number;
@@ -156,6 +161,11 @@ export function computeUltraRealmCalculator(
   const mode: UltraRealmMode =
     input.mode === "singularity" ? "singularity" : "ultra";
   const { chaosComboStacks, isPure } = resolveUltraRealmFlags(input);
+  const realmMasteryBonus = resolvePureRealmMasteryBonus(
+    isPure,
+    mode === "singularity",
+  );
+  const effectiveRealmMastery = input.realmMastery + realmMasteryBonus;
   const enemyStrDownBase = computeEnemyStrDownBase(input.teamMaxHp);
   const teamStrUpBase = computeTeamStrUpBase(input.teamMaxHp);
 
@@ -170,19 +180,23 @@ export function computeUltraRealmCalculator(
 
   if (mode === "singularity") {
     const singularityBeaconFromRm = computeSingularityBeaconFromRm(
-      input.realmMastery,
+      effectiveRealmMastery,
       isPure,
     );
     const singularityPrismFromRm = computeSingularityPrismFromRm(
-      input.realmMastery,
+      effectiveRealmMastery,
       isPure,
     );
     const rmNeededForNextSingularityBeacon =
-      computeRmNeededForNextSingularityBeacon(input.realmMastery, isPure);
+      computeRmNeededForNextSingularityBeacon(
+        effectiveRealmMastery,
+        isPure,
+      );
     const rmNeededForNextSingularityPrism =
-      computeRmNeededForNextSingularityPrism(input.realmMastery, isPure);
+      computeRmNeededForNextSingularityPrism(effectiveRealmMastery, isPure);
     return {
       ...combo,
+      realmMasteryBonus,
       insightChance: 0,
       baseSingularityBeacon: RTM_BASE_SINGULARITY_BEACON_SCALAR,
       singularityBeaconFromRm,
@@ -199,6 +213,7 @@ export function computeUltraRealmCalculator(
 
   return {
     ...combo,
+    realmMasteryBonus,
     insightChance: computeInsightChance(input.realmMastery, isPure),
     baseSingularityBeacon: 0,
     singularityBeaconFromRm: 0,

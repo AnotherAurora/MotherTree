@@ -1,4 +1,7 @@
 import { ceilRealmMastery } from "@/lib/path-carver/effective-value-scalar";
+import {
+  resolvePureRealmMasteryBonus,
+} from "@/lib/path-carver/pure-realm-mastery-bonus";
 import { rmNeededForNextStep } from "@/lib/path-carver/realm-rm-needed";
 
 /** RTM 11 — Support.Base Embryo Fusion Regen (full-HP base; ×(1+L)). */
@@ -70,6 +73,8 @@ export type ComputeCaroRealmCalculatorInput = {
 export type CaroRealmCalculatorResult = {
   mode: CaroRealmMode;
   isPure: boolean;
+  /** Flat Realm Mastery added by Pure Realm (Propagation only). */
+  realmMasteryBonus: number;
   missingHpFraction: number;
   baseEmbryoFusionRegen: number;
   baseCrimsonFurnaceRegen: number;
@@ -308,6 +313,11 @@ export function computeCaroRealmCalculator(
     primordiaChaos: input.primordiaChaos,
     pureRealm: input.pureRealm,
   });
+  const realmMasteryBonus = resolvePureRealmMasteryBonus(
+    isPure,
+    mode === "propagation",
+  );
+  const effectiveRealmMastery = input.realmMastery + realmMasteryBonus;
 
   const teamMaxHp = Math.max(
     0,
@@ -324,22 +334,26 @@ export function computeCaroRealmCalculator(
     );
     const baseCrimsonFrenzy = computeBaseCrimsonFrenzy();
     const crimsonFrenzyFromRm = computeCrimsonFrenzyFromRm(
-      input.realmMastery,
+      effectiveRealmMastery,
       isPure,
     );
     const rmNeededForNextCrimsonFrenzy =
-      computeRmNeededForNextCrimsonFrenzy(input.realmMastery, isPure);
+      computeRmNeededForNextCrimsonFrenzy(effectiveRealmMastery, isPure);
     const basePropaguleCrimsonFrenzy = computeBasePropaguleCrimsonFrenzy();
     const propaguleCrimsonFrenzyFromRm = computePropaguleCrimsonFrenzyFromRm(
-      input.realmMastery,
+      effectiveRealmMastery,
       isPure,
     );
     const rmNeededForNextPropaguleCrimsonFrenzy =
-      computeRmNeededForNextPropaguleCrimsonFrenzy(input.realmMastery, isPure);
+      computeRmNeededForNextPropaguleCrimsonFrenzy(
+        effectiveRealmMastery,
+        isPure,
+      );
 
     return {
       mode,
       isPure,
+      realmMasteryBonus,
       missingHpFraction: L,
       baseEmbryoFusionRegen,
       baseCrimsonFurnaceRegen,
@@ -382,6 +396,7 @@ export function computeCaroRealmCalculator(
   return {
     mode,
     isPure,
+    realmMasteryBonus,
     missingHpFraction: L,
     baseEmbryoFusionRegen,
     baseCrimsonFurnaceRegen,
