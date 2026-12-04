@@ -58,7 +58,7 @@ type RelicCardMeta = {
 };
 
 const MIN_OWNED_POSSE_COUNT = 1;
-const MAX_OWNED_POSSE_COUNT = 50;
+const MAX_OWNED_POSSE_COUNT = 66;
 
 const MIN_NEGLIGIBLE_PERCENT = 0;
 const MAX_NEGLIGIBLE_PERCENT = 100;

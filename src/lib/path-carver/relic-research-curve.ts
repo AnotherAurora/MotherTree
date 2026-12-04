@@ -2,19 +2,24 @@
  * Account-level research curve + relic computed-arg resolution.
  *
  * Source: SKeyDB `dansa/SKeyDB` pinned commit
- * `b7a70c00a33a031811fa88d9fd8dd7564ca286c1`
+ * `c8c05ed07db583ab1dbc9930080236a9799c9c20`
  * `src/data/public-v3/metadata/gameplay-math.json` (accountLevelCurve, min 1 / max 100).
  * Formula semantics: `src/domain/public-description-args.ts`.
  *
- * `relic_tag_manifestation` stores `kind` + `base_formula` + `value_scalar`
- * (the SKeyDB per-effect multiplier). This module resolves a computed row into
- * the concrete scalar the Path Carver engine consumes:
+ * `relic_tag_manifestation` stores `kind` + `base_formula` + `value_scalar`.
+ * For `computed` rows `value_scalar` is the SKeyDB per-trigger multiplier with
+ * the row's trigger count already folded in (e.g. `0.36` = 0.12 x 3 per turn);
+ * `fixed` rows store the literal absolute value. This module resolves a
+ * computed row into the concrete scalar the Path Carver engine consumes:
  *
  *   accountStageGrowth     -> ceil(stageGrow * posseMult * valueScalar)
  *   esotericResearchDepth  -> ceil(stageGrow * posseMult * valueScalar)
  *   occultResearchDepth    -> ceil(stageGrow * (accountDamagePower/100) * posseMult * valueScalar)
  *
- * `posseMult = 1 + min(ownedPosseCount, 50) * 0.01`.
+ * `posseMult = 1 + archiveMarkBonus(ownedPosseCount) / 100`, where
+ * archiveMarkBonus = min(99, min(P, 33) + max(P - 33, 0) * 2) (SKeyDB
+ * `archiveMark`): 1% per posse for the first 33, 2% for each after, capped at
+ * 99%. At P = 50 that is 1.67x; it maxes at P = 66.
  * `accountStageGrowth` intentionally receives no owned-posse bonus (SKeyDB).
  * HSR doubles the already-resolved value of a `computed` row (applied after the
  * ceil). `fixed` rows are never affected by HSR.
@@ -22,7 +27,7 @@
 
 export const RELIC_RESEARCH_CURVE_SOURCE = {
   repo: "dansa/SKeyDB",
-  commit: "b7a70c00a33a031811fa88d9fd8dd7564ca286c1",
+  commit: "c8c05ed07db583ab1dbc9930080236a9799c9c20",
   path: "src/data/public-v3/metadata/gameplay-math.json",
 } as const;
 
@@ -36,7 +41,16 @@ export type RelicArgKind = "fixed" | "computed";
 export const MIN_ACCOUNT_LEVEL = 1;
 export const MAX_ACCOUNT_LEVEL = 100;
 export const MIN_OWNED_POSSE_COUNT = 0;
-export const MAX_OWNED_POSSE_COUNT = 50;
+/** Owned-posse bonus caps at 66 posses (33 at 1% + 33 at 2% = 99%). */
+export const MAX_OWNED_POSSE_COUNT = 66;
+
+/** SKeyDB `archiveMark` owned-posse bonus, in percent points (max 99). */
+export const ARCHIVE_MARK = {
+  firstTierCount: 33,
+  firstTierPercent: 1,
+  additionalPercent: 2,
+  maxPercent: 99,
+} as const;
 
 export const DEFAULT_ACCOUNT_LEVEL = 50;
 export const DEFAULT_OWNED_POSSE_COUNT = 50;
@@ -57,10 +71,12 @@ const ACCOUNT_DAMAGE_POWER: readonly number[] = [
   113, 113, 114, 115, 115, 115, 116, 116, 116, 117, 118, 119, 120, 121, 122, 125,
   126, 129, 131, 132, 135, 139, 141, 144, 146, 148, 149, 150, 151, 153, 154, 154,
   155, 157, 158, 162, 165, 169, 174, 178, 182, 184, 188, 192, 196, 197, 199, 202,
-  203, 206, 209, 213, 217, 221, 238, 247, 257, 265, 272, 281, 286, 292, 298, 306,
-  312, 318, 324, 332, 338, 344, 346, 348, 350, 352, 354, 356, 358, 360, 362, 364,
-  366, 368, 370, 372, 374, 376, 378, 380, 382, 384, 386, 388, 390, 392, 394, 396,
-  398, 400, 402, 404,
+  203, 206, 209, 213, 217, 221, 238, 247, 257, 265, 272, 281, 292.24, 303.93,
+  316.087, 328.73, 341.879, 355.555, 369.777, 384.568, 399.951, 415.949,
+  432.587, 449.89, 467.886, 486.601, 506.065, 526.308, 547.36, 569.254,
+  592.025, 615.706, 640.334, 665.947, 692.585, 720.288, 749.1, 779.064,
+  810.227, 842.636, 876.341, 911.395, 947.85, 985.765, 1025.195, 1066.203,
+  1108.851, 1153.205, 1199.333, 1247.307, 1297.199, 1349.087,
 ];
 
 function clampInt(value: number, min: number, max: number): number {
@@ -78,6 +94,26 @@ export function clampOwnedPosseCount(ownedPosseCount: number): number {
 
 export function stageGrowForLevel(accountLevel: number): number {
   return STAGE_GROW[clampAccountLevel(accountLevel) - 1];
+}
+
+/**
+ * SKeyDB `archiveMark` owned-posse research bonus, in percent points.
+ * 1% per posse for the first 33, 2% for each beyond, capped at 99%.
+ */
+export function archiveMarkBonusPercent(ownedPosseCount: number): number {
+  const posses = clampOwnedPosseCount(ownedPosseCount);
+  const firstTier = Math.min(posses, ARCHIVE_MARK.firstTierCount);
+  const additional = Math.max(posses - ARCHIVE_MARK.firstTierCount, 0);
+  return Math.min(
+    ARCHIVE_MARK.maxPercent,
+    firstTier * ARCHIVE_MARK.firstTierPercent +
+      additional * ARCHIVE_MARK.additionalPercent,
+  );
+}
+
+/** Multiplier applied by the owned-posse research bonus (e.g. 1.67 at P = 50). */
+export function ownedPosseMultiplier(ownedPosseCount: number): number {
+  return 1 + archiveMarkBonusPercent(ownedPosseCount) / 100;
 }
 
 export function accountDamagePowerForLevel(accountLevel: number): number {
@@ -110,8 +146,7 @@ export function resolveRelicValueScalar(
 
   const level = clampAccountLevel(input.accountLevel);
   const stageGrow = STAGE_GROW[level - 1];
-  const posseMult =
-    1 + clampOwnedPosseCount(input.ownedPosseCount) * 0.01;
+  const posseMult = ownedPosseMultiplier(input.ownedPosseCount);
 
   let base: number;
   switch (input.baseFormula) {

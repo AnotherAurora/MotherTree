@@ -1,6 +1,6 @@
 ---
 name: Astral Reign Relic Research
-overview: "Pinned SKeyDB research for the MotherTree relic update. Full inventory of all 91 Standard Astral Reign relic families (category ASTRAL_REIGN) with the raw descriptionTemplate + descriptionArgs for their Astral Reign Gold or Cursed variant. Silver variants intentionally skipped; Faded Legacy Cursed/Blessed/Sinful variants excluded."
+overview: "Pinned SKeyDB research for the MotherTree relic update. Full inventory of all 112 Standard Astral Reign relic families (category ASTRAL_REIGN) with the raw descriptionTemplate + descriptionArgs for their Astral Reign Gold or Cursed variant. Silver variants intentionally skipped; Faded Legacy Cursed/Blessed/Sinful variants excluded."
 todos:
   - id: pin-source
     content: Pin SKeyDB commit + raw URL patterns for relic catalog/records
@@ -29,15 +29,15 @@ Research artifact for the MotherTree relic update. Written for other agents to c
 ## Source of truth (pinned)
 
 - Repo: `dansa/SKeyDB` (unofficial Morimens fan database, CC BY-NC-SA 4.0 data)
-- Commit: `b7a70c00a33a031811fa88d9fd8dd7564ca286c1` (2026-09-05)
+- Commit: `c8c05ed07db583ab1dbc9930080236a9799c9c20` (Astral Reign expansion)
 - Relic catalog: `src/data/public-v3/catalogs/relics.json`
 - Relic records: `src/data/public-v3/records/relics/relic-####.json`
 - Domain/type definitions: `src/domain/relics.ts`, `src/domain/relic-database-display-scopes.ts`, `src/domain/public-description-args.schema.ts`
 - Raw URL pattern:
 
 ```text
-https://raw.githubusercontent.com/dansa/SKeyDB/b7a70c00a33a031811fa88d9fd8dd7564ca286c1/src/data/public-v3/catalogs/relics.json
-https://raw.githubusercontent.com/dansa/SKeyDB/b7a70c00a33a031811fa88d9fd8dd7564ca286c1/src/data/public-v3/records/relics/relic-0061.json
+https://raw.githubusercontent.com/dansa/SKeyDB/c8c05ed07db583ab1dbc9930080236a9799c9c20/src/data/public-v3/catalogs/relics.json
+https://raw.githubusercontent.com/dansa/SKeyDB/c8c05ed07db583ab1dbc9930080236a9799c9c20/src/data/public-v3/records/relics/relic-0061.json
 ```
 
 ## Data model / terminology
@@ -70,13 +70,13 @@ Computed args in this set mostly use `formulaKey: "scaled"` with `baseFormula: "
 
 ### Resolved default values (accountLevel 50, ownedPosseCount 50)
 
-SKeyDB's default formula context is `accountLevel = 50` and `ownedPosseCount` = all collectible posses (54), capped at 50 for the Astral Reign research bonus. At level 50, `stageGrow = 490` and `accountDamagePower = 206`. Resolved values use `ceil(x - 1e-9)` (SKeyDB `ceilDisplayValue`).
+SKeyDB's default formula context is `accountLevel = 50` and `ownedPosseCount` = all collectible posses, with the `archiveMark` research bonus: 1% per posse for the first 33, 2% for each beyond, capped at 99% (`posseMult = 1.67` at 50 posses, `1.99` from 66). At level 50, `stageGrow = 490` and `accountDamagePower = 206`. Resolved values use `ceil(x - 1e-9)` (SKeyDB `ceilDisplayValue`).
 
 | baseFormula | default resolution |
 | --- | --- |
 | `accountStageGrowth` | `ceil(490 * multiplier)` (no posse bonus) |
-| `esotericResearchDepth` | `ceil(490 * 1.5 * multiplier)` |
-| `occultResearchDepth` | `ceil(1009.4 * 1.5 * multiplier)` |
+| `esotericResearchDepth` | `ceil(490 * 1.67 * multiplier)` |
+| `occultResearchDepth` | `ceil(1009.4 * 1.67 * multiplier)` |
 
 Each affected variant below carries a `Resolved default` line, e.g. `Arg1 = 12`.
 
@@ -126,7 +126,7 @@ Tokens observed across the in-scope Astral Reign Gold/Cursed templates. `{derive
 
 ## Inventory
 
-All 91 Standard Astral Reign relic families with an in-scope variant.
+All 112 Standard Astral Reign relic families with an in-scope variant (21 added in SKeyDB commit `c8c05ed0`).
 
 | # | Relic ID | Name | Slug | Rarity | Categories | Variant tier | Aliases |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -222,9 +222,35 @@ All 91 Standard Astral Reign relic families with an in-scope variant.
 | 90 | `relic-0304` | Wriggling Cord | `wriggling-cord` | - | ASTRAL_REIGN, FADED_LEGACY | Cursed | - |
 | 91 | `relic-0305` | Yellow Snail | `yellow-snail` | N | ASTRAL_REIGN, FADED_LEGACY | Gold | Yellow Snail+ |
 
+### Added in SKeyDB c8c05ed0 (21)
+
+| # | Relic ID | Name | Slug | Rarity | Categories | Variant tier | Aliases |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 92 | `relic-0341` | Bird-Eating Spider | `bird-eating-spider` | N | ASTRAL_REIGN | Gold | Tarantula+ |
+| 93 | `relic-0330` | Blooming Hour | `blooming-hour` | N | ASTRAL_REIGN | Gold | Blooming Time+ |
+| 94 | `relic-0343` | Cabin Chronometer | `cabin-chronometer` | N | ASTRAL_REIGN | Gold | Engine Room Telegraph+ |
+| 95 | `relic-0348` | Candle Tears | `candle-tears` | N | ASTRAL_REIGN | Gold | Candle Tears+ |
+| 96 | `relic-0350` | Causality | `causality` | N | ASTRAL_REIGN | Gold | Causality+ |
+| 97 | `relic-0336` | Chronicle of Changes | `chronicle-of-changes` | N | ASTRAL_REIGN | Gold | History of Changes+ |
+| 98 | `relic-0335` | Crossed Shears | `crossed-shears` | N | ASTRAL_REIGN | Gold | Interlocking Shears+ |
+| 99 | `relic-0333` | Effective Vision | `effective-vision` | N | ASTRAL_REIGN | Gold | Effective Vision+ |
+| 100 | `relic-0338` | Folded Route | `folded-route` | N | ASTRAL_REIGN | Gold | Route Fold+ |
+| 101 | `relic-0340` | Hyperspectrum | `hyperspectrum` | N | ASTRAL_REIGN | Gold | Hyper Spectrum+ |
+| 102 | `relic-0344` | Kindly Mineral | `kindly-mineral` | N | ASTRAL_REIGN | Gold | Kind Mineral+ |
+| 103 | `relic-0347` | Lady Ian | `lady-ian` | - | ASTRAL_REIGN | Cursed | - |
+| 104 | `relic-0346` | Old Friend | `old-friend` | N | ASTRAL_REIGN | Gold | Old Friend+ |
+| 105 | `relic-0334` | Portable Faith | `portable-faith` | N | ASTRAL_REIGN | Gold | Portable Faith+ |
+| 106 | `relic-0337` | Sanguine Glory | `sanguine-glory` | N | ASTRAL_REIGN | Gold | Bloody Glory+ |
+| 107 | `relic-0342` | Sinful Smelting | `sinful-smelting` | - | ASTRAL_REIGN | Cursed | - |
+| 108 | `relic-0339` | Spyglass | `spyglass` | N | ASTRAL_REIGN | Gold | Telescope+ |
+| 109 | `relic-0331` | Sunken Artifact | `sunken-artifact` | N | ASTRAL_REIGN | Gold | Sunken Device+ |
+| 110 | `relic-0345` | Swelling Chorus | `swelling-chorus` | N | ASTRAL_REIGN | Gold | Sound of Triumph+ |
+| 111 | `relic-0332` | Thought Shuttle | `thought-shuttle` | N | ASTRAL_REIGN | Gold | Thought Shuttle+ |
+| 112 | `relic-0349` | Weathervane | `weathervane` | - | ASTRAL_REIGN | Cursed | - |
+
 ## Effects
 
-### Astral Reign - Gold (78)
+### Astral Reign - Gold (96)
 
 #### Alfonso's Artifact - Gold
 
@@ -279,7 +305,7 @@ Args:
              }
 }
 ```
-- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 182`
+- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 203`
 
 #### Arcana Relic - Gold
 
@@ -310,7 +336,7 @@ Args:
              }
 }
 ```
-- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 364`
+- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 405`
 
 #### Arcane Gloves - Gold
 
@@ -373,7 +399,7 @@ Args:
              }
 }
 ```
-- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 74`
+- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 82`
 
 #### Bloody Pebble - Gold
 
@@ -542,7 +568,7 @@ Args:
              }
 }
 ```
-- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 74`
+- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 115`
 
 #### Dearest Babe - Gold
 
@@ -573,7 +599,7 @@ Args:
              }
 }
 ```
-- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 56`
+- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 62`
 
 #### Deceased's Chrono - Gold
 
@@ -604,7 +630,7 @@ Args:
              }
 }
 ```
-- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 530`
+- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 843`
 
 #### Differential Engine - Gold
 
@@ -712,7 +738,7 @@ Args:
              }
 }
 ```
-- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 12`
+- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 15`
 
 #### Fleeting Beauty - Gold
 
@@ -828,7 +854,7 @@ Args:
              }
 }
 ```
-- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 455`
+- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 506`
 
 #### Forsaken Blood - Gold
 
@@ -913,7 +939,7 @@ Args:
              }
 }
 ```
-- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 184`
+- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 205`
 
 #### Harford's Elixir - Gold
 
@@ -974,7 +1000,7 @@ Args:
              }
 }
 ```
-- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg2 = 91`
+- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg2 = 102`
 
 #### Highest Honor - Gold
 
@@ -1005,7 +1031,7 @@ Args:
              }
 }
 ```
-- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 162`
+- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 246`
 
 #### Hyperstring Pocketwatch - Gold
 
@@ -1036,7 +1062,7 @@ Args:
              }
 }
 ```
-- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 294`
+- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 328`
 
 #### In Twilight - Gold
 
@@ -1091,7 +1117,7 @@ Args:
              }
 }
 ```
-- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 46`
+- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 62`
 
 #### Kaleidoscope - Gold
 
@@ -1329,7 +1355,7 @@ Args:
              }
 }
 ```
-- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 118`
+- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 131`
 
 #### Nettle Vest - Gold
 
@@ -1360,7 +1386,7 @@ Args:
              }
 }
 ```
-- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 606`
+- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 675`
 
 #### Neurotoxin - Gold
 
@@ -1391,7 +1417,7 @@ Args:
              }
 }
 ```
-- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 1212`
+- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 1349`
 
 #### Other Tongue - Gold
 
@@ -1426,7 +1452,7 @@ Args:
              }
 }
 ```
-- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg2 = 1212`
+- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg2 = 1349`
 
 #### Our Home - Gold
 
@@ -1461,7 +1487,7 @@ Args:
              }
 }
 ```
-- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 37`
+- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 58`
 
 #### Phantom Hand - Gold
 
@@ -1492,7 +1518,7 @@ Args:
              }
 }
 ```
-- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 89`
+- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 99`
 
 #### Plague Record - Gold
 
@@ -1552,7 +1578,7 @@ Args:
              }
 }
 ```
-- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 221`
+- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 246`
 
 #### Prophet's Lamp - Gold
 
@@ -1593,7 +1619,7 @@ Args:
              }
 }
 ```
-- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 228`, `Arg2 = 114`
+- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 506`, `Arg2 = 253`
 
 #### Proto Battery - Gold
 
@@ -1869,7 +1895,7 @@ Args:
              }
 }
 ```
-- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg2 = 91`
+- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg2 = 102`
 
 #### Serpent's Husk - Gold
 
@@ -1925,7 +1951,7 @@ Args:
              }
 }
 ```
-- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 74`
+- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 107`
 
 #### Silent Prelude - Gold
 
@@ -1956,7 +1982,7 @@ Args:
              }
 }
 ```
-- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 10`
+- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 13`
 
 #### Silver Tongue - Gold
 
@@ -2170,7 +2196,7 @@ Args:
              }
 }
 ```
-- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 52`, `Arg2 = 15`
+- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 74`, `Arg2 = 33`
 
 #### Trigon Prism - Gold
 
@@ -2282,7 +2308,7 @@ Args:
              }
 }
 ```
-- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 909`
+- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 1012`
 
 #### Veil of the Nameless Deity - Gold
 
@@ -2390,7 +2416,7 @@ Args:
              }
 }
 ```
-- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 147`
+- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 164`
 
 #### Weeping Pipe - Gold
 
@@ -2441,7 +2467,494 @@ Args:
 }
 ```
 
-### Astral Reign - Cursed (13)
+<!-- Added in SKeyDB c8c05ed0 (Astral Reign expansion) -->
+
+#### Bird-Eating Spider - Gold
+
+- Relic: `relic-0341` | Slug: `bird-eating-spider` | Rarity: `N`
+- Variant: `relic-variant-0607` | name: `Tarantula+` | label: `Astral Reign - Gold` | variantType: `STANDARD`
+- Categories: `ASTRAL_REIGN`
+- Aliases: Tarantula+
+
+Template:
+
+```text
+After a {Caro} Awakener Unleashes Exalt, {Ultra} Awakeners gain [Arg1] {Crimson Frenzy}. If this Exalt triggered {Devour}, the Effect is doubled.
+```
+
+Args:
+
+```json
+{
+    "Arg1": {
+        "kind": "fixed",
+        "value": "20"
+    }
+}
+```
+
+#### Blooming Hour - Gold
+
+- Relic: `relic-0330` | Slug: `blooming-hour` | Rarity: `N`
+- Variant: `relic-variant-0585` | name: `Blooming Time+` | label: `Astral Reign - Gold` | variantType: `STANDARD`
+- Categories: `ASTRAL_REIGN`
+- Aliases: Blooming Time+
+
+Template:
+
+```text
+After consuming an {Embryo}, the target Awakener gains [Arg1] Temporary {Singularity Prism}. Repeated triggers do not stack.
+```
+
+Args:
+
+```json
+{
+    "Arg1": {
+        "kind": "fixed",
+        "value": "16"
+    }
+}
+```
+
+#### Cabin Chronometer - Gold
+
+- Relic: `relic-0343` | Slug: `cabin-chronometer` | Rarity: `N`
+- Variant: `relic-variant-0610` | name: `Engine Room Telegraph+` | label: `Astral Reign - Gold` | variantType: `STANDARD`
+- Categories: `ASTRAL_REIGN`
+- Aliases: Engine Room Telegraph+
+
+Template:
+
+```text
+After playing {Ultra} Awakener Command Cards for the first 3 times each turn, add [Arg1] {plural:[Arg1]|stack|stacks} of {Singularity Beacon} to all {Aequor} Awakener Command Cards in your Hand. If {overlay:Dimension Shuttle} is triggered, the {Singularity Beacon} gained is tripled.
+```
+
+Args:
+
+```json
+{
+    "Arg1": {
+        "kind": "fixed",
+        "value": "6"
+    }
+}
+```
+
+#### Candle Tears - Gold
+
+- Relic: `relic-0348` | Slug: `candle-tears` | Rarity: `N`
+- Variant: `relic-variant-0619` | name: `Candle Tears+` | label: `Astral Reign - Gold` | variantType: `STANDARD`
+- Categories: `ASTRAL_REIGN`
+- Aliases: Candle Tears+
+
+Template:
+
+```text
+After each Tentacle attack, {Embryo Fusion} +[Arg1], triggering at most 20 times per turn. {Raging Waves Charge}: this effect's {Embryo Fusion} gain is doubled this turn. Affected by {Realm Charge} cooldown.
+```
+
+Args:
+
+```json
+{
+    "Arg1": {
+        "kind": "fixed",
+        "value": "4"
+    }
+}
+```
+
+#### Causality - Gold
+
+- Relic: `relic-0350` | Slug: `causality` | Rarity: `N`
+- Variant: `relic-variant-0622` | name: `Causality+` | label: `Astral Reign - Gold` | variantType: `STANDARD`
+- Categories: `ASTRAL_REIGN`
+- Aliases: Causality+
+
+Template:
+
+```text
+After an {Ultra} Awakener's Command Card triggers {overlay:Dimension Shuttle}, the next 1 Command Card played by a {Caro} Awakener this turn takes Effect [Arg1] {plural:[Arg1]|additional time|additional times}. Cooldown: [Arg2] {plural:[Arg2]|turn|turns}.
+```
+
+Args:
+
+```json
+{
+    "Arg1": {
+        "kind": "fixed",
+        "value": "2"
+    },
+    "Arg2": {
+        "kind": "fixed",
+        "value": "3"
+    }
+}
+```
+
+#### Chronicle of Changes - Gold
+
+- Relic: `relic-0336` | Slug: `chronicle-of-changes` | Rarity: `N`
+- Variant: `relic-variant-0597` | name: `History of Changes+` | label: `Astral Reign - Gold` | variantType: `STANDARD`
+- Categories: `ASTRAL_REIGN`
+- Aliases: History of Changes+
+
+Template:
+
+```text
+{Annihilation Charge}: {Tentacle DMG} +[Arg1].
+```
+
+Args:
+
+```json
+{
+    "Arg1": {
+        "kind": "computed",
+        "formulaKey": "scaled",
+        "baseFormula": "esotericResearchDepth",
+        "multiplier": 0.16,
+        "inputs": [
+            "accountLevel",
+            "ownedPosseCount"
+        ]
+    }
+}
+```
+
+- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 131`
+
+#### Crossed Shears - Gold
+
+- Relic: `relic-0335` | Slug: `crossed-shears` | Rarity: `N`
+- Variant: `relic-variant-0595` | name: `Interlocking Shears+` | label: `Astral Reign - Gold` | variantType: `STANDARD`
+- Categories: `ASTRAL_REIGN`
+- Aliases: Interlocking Shears+
+
+Template:
+
+```text
+After a Command Card enters {overlay:Ultra Space}, the Awakener that owns that Card gains [Arg1] {plural:[Arg1]|stack|stacks} of {Crimson Frenzy}. Takes effect up to 2 times per turn.
+```
+
+Args:
+
+```json
+{
+    "Arg1": {
+        "kind": "fixed",
+        "value": "50"
+    }
+}
+```
+
+#### Effective Vision - Gold
+
+- Relic: `relic-0333` | Slug: `effective-vision` | Rarity: `N`
+- Variant: `relic-variant-0591` | name: `Effective Vision+` | label: `Astral Reign - Gold` | variantType: `STANDARD`
+- Categories: `ASTRAL_REIGN`
+- Aliases: Effective Vision+
+
+Template:
+
+```text
+Whenever 1 Tentacle attacks, accumulate 1 stack of {Vision}, up to 60 stacks. At the start of an {Ultra} Turn, consume all {Vision}; for every [Arg1] {plural:[Arg1]|stack|stacks} consumed, Command Cards placed into your hand from {Ultra Space} gain [Arg2] {plural:[Arg2]|stack|stacks} of {Singularity Beacon}.
+```
+
+Args:
+
+```json
+{
+    "Arg1": {
+        "kind": "fixed",
+        "value": "1"
+    },
+    "Arg2": {
+        "kind": "fixed",
+        "value": "1"
+    }
+}
+```
+
+#### Folded Route - Gold
+
+- Relic: `relic-0338` | Slug: `folded-route` | Rarity: `N`
+- Variant: `relic-variant-0601` | name: `Route Fold+` | label: `Astral Reign - Gold` | variantType: `STANDARD`
+- Categories: `ASTRAL_REIGN`
+- Aliases: Route Fold+
+
+Template:
+
+```text
+{Furnace Charge}: For every {Crimson Furnace} consumed equal to 1% of Max HP, {Tentacle DMG} increases by [Arg1]% this turn, up to [Arg3]%. Stacks with the effect of {Raging Waves}.
+```
+
+Args:
+
+```json
+{
+    "Arg1": {
+        "kind": "fixed",
+        "value": "4",
+        "suffix": "%"
+    },
+    "Arg3": {
+        "kind": "fixed",
+        "value": "100",
+        "suffix": "%"
+    }
+}
+```
+
+#### Hyperspectrum - Gold
+
+- Relic: `relic-0340` | Slug: `hyperspectrum` | Rarity: `N`
+- Variant: `relic-variant-0605` | name: `Hyper Spectrum+` | label: `Astral Reign - Gold` | variantType: `STANDARD`
+- Categories: `ASTRAL_REIGN`
+- Aliases: Hyper Spectrum+
+
+Template:
+
+```text
+After an {Aequor} Awakener deals Active DMG, {Ultra} Awakeners Final DMG +[Arg1]% this turn, stacking up to [Arg2] {plural:[Arg2]|time|times}.
+```
+
+Args:
+
+```json
+{
+    "Arg1": {
+        "kind": "fixed",
+        "value": "10",
+        "suffix": "%"
+    },
+    "Arg2": {
+        "kind": "fixed",
+        "value": "6"
+    }
+}
+```
+
+#### Kindly Mineral - Gold
+
+- Relic: `relic-0344` | Slug: `kindly-mineral` | Rarity: `N`
+- Variant: `relic-variant-0612` | name: `Kind Mineral+` | label: `Astral Reign - Gold` | variantType: `STANDARD`
+- Categories: `ASTRAL_REIGN`
+- Aliases: Kind Mineral+
+
+Template:
+
+```text
+Each time 1 Permanent Tentacle is generated or Tentacle Overflow is triggered, gain [Arg1] {plural:[Arg1]|stack|stacks} of Temporary {Singularity Prism}. Triggers up to 3 times per turn.
+```
+
+Args:
+
+```json
+{
+    "Arg1": {
+        "kind": "fixed",
+        "value": "6"
+    }
+}
+```
+
+#### Old Friend - Gold
+
+- Relic: `relic-0346` | Slug: `old-friend` | Rarity: `N`
+- Variant: `relic-variant-0616` | name: `Old Friend+` | label: `Astral Reign - Gold` | variantType: `STANDARD`
+- Categories: `ASTRAL_REIGN`
+- Aliases: Old Friend+
+
+Template:
+
+```text
+At turn start, {Embryo Fusion} +[Arg1]. After entering an {Ultra} Turn, each time an Exalt is Unleashed, generate 1 {Scion of Purity} with {Fleeting}. Triggers up to 3 times.
+```
+
+Args:
+
+```json
+{
+    "Arg1": {
+        "kind": "fixed",
+        "value": "30"
+    }
+}
+```
+
+#### Portable Faith - Gold
+
+- Relic: `relic-0334` | Slug: `portable-faith` | Rarity: `N`
+- Variant: `relic-variant-0593` | name: `Portable Faith+` | label: `Astral Reign - Gold` | variantType: `STANDARD`
+- Categories: `ASTRAL_REIGN`
+- Aliases: Portable Faith+
+
+Template:
+
+```text
+After an {Aequor} Awakener grants Shield or HP Recovery, the base Shield and HP Recovery granted by {Caro} Awakeners this turn increases by [Arg1]%, stacking up to [Arg2]%.
+```
+
+Args:
+
+```json
+{
+    "Arg1": {
+        "kind": "fixed",
+        "value": "10",
+        "suffix": "%"
+    },
+    "Arg2": {
+        "kind": "fixed",
+        "value": "50",
+        "suffix": "%"
+    }
+}
+```
+
+#### Sanguine Glory - Gold
+
+- Relic: `relic-0337` | Slug: `sanguine-glory` | Rarity: `N`
+- Variant: `relic-variant-0599` | name: `Bloody Glory+` | label: `Astral Reign - Gold` | variantType: `STANDARD`
+- Categories: `ASTRAL_REIGN`
+- Aliases: Bloody Glory+
+
+Template:
+
+```text
+After directly using {Embryo} on an {Aequor} Awakener, grant it [Arg1] Aliemus and [Arg2] {Crimson Frenzy}, with a [Arg3]-turn cooldown.
+```
+
+Args:
+
+```json
+{
+    "Arg1": {
+        "kind": "fixed",
+        "value": "60"
+    },
+    "Arg2": {
+        "kind": "fixed",
+        "value": "60"
+    },
+    "Arg3": {
+        "kind": "fixed",
+        "value": "3"
+    }
+}
+```
+
+#### Spyglass - Gold
+
+- Relic: `relic-0339` | Slug: `spyglass` | Rarity: `N`
+- Variant: `relic-variant-0603` | name: `Telescope+` | label: `Astral Reign - Gold` | variantType: `STANDARD`
+- Categories: `ASTRAL_REIGN`
+- Aliases: Telescope+
+
+Template:
+
+```text
+When generating {Embryo}, for every 100 points of {Embryo Fusion} consumed, {Tentacle DMG} +[Arg1], triggering at most 6 times per turn.
+```
+
+Args:
+
+```json
+{
+    "Arg1": {
+        "kind": "computed",
+        "formulaKey": "scaled",
+        "baseFormula": "esotericResearchDepth",
+        "multiplier": 0.0175,
+        "inputs": [
+            "accountLevel",
+            "ownedPosseCount"
+        ]
+    }
+}
+```
+
+- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 15`
+
+#### Sunken Artifact - Gold
+
+- Relic: `relic-0331` | Slug: `sunken-artifact` | Rarity: `N`
+- Variant: `relic-variant-0587` | name: `Sunken Device+` | label: `Astral Reign - Gold` | variantType: `STANDARD`
+- Categories: `ASTRAL_REIGN`
+- Aliases: Sunken Device+
+
+Template:
+
+```text
+At turn start, for each Permanent Tentacle, all Awakeners gain [Arg1] {plural:[Arg1]|stack|stacks} of {Crimson Frenzy}, up to [Arg2] {plural:[Arg2]|stack|stacks}.
+```
+
+Args:
+
+```json
+{
+    "Arg1": {
+        "kind": "fixed",
+        "value": "4"
+    },
+    "Arg2": {
+        "kind": "fixed",
+        "value": "40"
+    }
+}
+```
+
+#### Swelling Chorus - Gold
+
+- Relic: `relic-0345` | Slug: `swelling-chorus` | Rarity: `N`
+- Variant: `relic-variant-0614` | name: `Sound of Triumph+` | label: `Astral Reign - Gold` | variantType: `STANDARD`
+- Categories: `ASTRAL_REIGN`
+- Aliases: Sound of Triumph+
+
+Template:
+
+```text
+When {overlay:Dimension Shuttle} is triggered, gain [Arg1] {plural:[Arg1]|stack|stacks} of {Tentacle Gathering}, and for Cards placed into {overlay:Ultra Space}, add the effect "gain [Arg1] {plural:[Arg1]|stack|stacks} of {Tentacle Gathering}".
+```
+
+Args:
+
+```json
+{
+    "Arg1": {
+        "kind": "fixed",
+        "value": "6"
+    }
+}
+```
+
+#### Thought Shuttle - Gold
+
+- Relic: `relic-0332` | Slug: `thought-shuttle` | Rarity: `N`
+- Variant: `relic-variant-0589` | name: `Thought Shuttle+` | label: `Astral Reign - Gold` | variantType: `STANDARD`
+- Categories: `ASTRAL_REIGN`
+- Aliases: Thought Shuttle+
+
+Template:
+
+```text
+{Furnace Charge}: Remove the leftmost Card in {overlay:Ultra Space}, causing the next Command Card played to trigger {overlay:Dimension Shuttle}, and add [Arg1] {plural:[Arg1]|stack|stacks} of {Singularity Beacon} to it and its Temporary copy.
+```
+
+Args:
+
+```json
+{
+    "Arg1": {
+        "kind": "fixed",
+        "value": "40"
+    }
+}
+```
+
+### Astral Reign - Cursed (16)
 
 #### Black Candle - Cursed
 
@@ -2628,7 +3141,7 @@ Args:
              }
 }
 ```
-- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 37`
+- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 82`
 
 #### Pathwalker's Remains - Cursed
 
@@ -2677,7 +3190,7 @@ Args:
              }
 }
 ```
-- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 303`
+- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 338`
 
 #### Sacred Agony - Cursed
 
@@ -2754,7 +3267,7 @@ Args:
              }
 }
 ```
-- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 1212`
+- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 1349`
 
 #### Swarm Mind - Cursed
 
@@ -2794,7 +3307,7 @@ Args:
              }
 }
 ```
-- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 8`, `Arg2 = 3`
+- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg1 = 17`, `Arg2 = 3`
 
 #### Trickster's Hat - Cursed
 
@@ -2880,9 +3393,138 @@ Args:
 }
 ```
 
+<!-- Added in SKeyDB c8c05ed0 (Astral Reign expansion) -->
+
+#### Lady Ian - Cursed
+
+- Relic: `relic-0347` | Slug: `lady-ian` | Rarity: `-`
+- Variant: `relic-variant-0617` | name: `Lady Ian` | label: `Astral Reign - Cursed` | variantType: `STANDARD`
+- Categories: `ASTRAL_REIGN`
+- Aliases: -
+
+Template:
+
+```text
+{Furnace Charge}: Randomly select [Arg1] {plural:[Arg1]|Command Card|Command Cards} from each Awakener's Command Cards in {overlay:Ultra Space} and gain a Basic Copy of it, but shuffle [Arg2] {plural:[Arg2]|Symptom Card|Symptom Cards} into the Draw Pile. {Annihilation Charge}: Heal HP equal to [Arg3]% of {Crimson Furnace}, but shuffle [Arg4] {plural:[Arg4]|Symptom Card|Symptom Cards} into the Discard Pile.
+```
+
+Args:
+
+```json
+{
+    "Arg1": {
+        "kind": "fixed",
+        "value": "1"
+    },
+    "Arg2": {
+        "kind": "fixed",
+        "value": "1"
+    },
+    "Arg3": {
+        "kind": "fixed",
+        "value": "50",
+        "suffix": "%"
+    },
+    "Arg4": {
+        "kind": "fixed",
+        "value": "1"
+    }
+}
+```
+
+#### Sinful Smelting - Cursed
+
+- Relic: `relic-0342` | Slug: `sinful-smelting` | Rarity: `-`
+- Variant: `relic-variant-0608` | name: `Sinful Smelting` | label: `Astral Reign - Cursed` | variantType: `STANDARD`
+- Categories: `ASTRAL_REIGN`
+- Aliases: -
+
+Template:
+
+```text
+Max HP +[Arg1]%, Tentacle Limit +[Arg2]. At turn start, gain {Crimson Furnace} equal to [Arg3]% of lost HP, and generate [Arg4] {plural:[Arg4]|Tentacle|Tentacles}. Arithmetica Limit -[Arg5], Draw count at turn start -[Arg6].
+```
+
+Args:
+
+```json
+{
+    "Arg1": {
+        "kind": "fixed",
+        "value": "10",
+        "suffix": "%"
+    },
+    "Arg2": {
+        "kind": "fixed",
+        "value": "2"
+    },
+    "Arg3": {
+        "kind": "fixed",
+        "value": "5",
+        "suffix": "%"
+    },
+    "Arg4": {
+        "kind": "fixed",
+        "value": "1"
+    },
+    "Arg5": {
+        "kind": "fixed",
+        "value": "1"
+    },
+    "Arg6": {
+        "kind": "fixed",
+        "value": "1"
+    }
+}
+```
+
+#### Weathervane - Cursed
+
+- Relic: `relic-0349` | Slug: `weathervane` | Rarity: `-`
+- Variant: `relic-variant-0620` | name: `Weathervane` | label: `Astral Reign - Cursed` | variantType: `STANDARD`
+- Categories: `ASTRAL_REIGN`
+- Aliases: -
+
+Template:
+
+```text
+Tentacle Limit -[Arg1], {overlay:Ultra Space} limit +[Arg2]. At turn start, gain [Arg3] {plural:[Arg3]|stack|stacks} of Temporary {Singularity Prism}, and {Tentacle DMG} +[Arg4]. After entering an {Ultra} Turn, trigger the above start-of-turn effect 1 additional time.
+```
+
+Args:
+
+```json
+{
+    "Arg1": {
+        "kind": "fixed",
+        "value": "1"
+    },
+    "Arg2": {
+        "kind": "fixed",
+        "value": "1"
+    },
+    "Arg3": {
+        "kind": "fixed",
+        "value": "10"
+    },
+    "Arg4": {
+        "kind": "computed",
+        "formulaKey": "scaled",
+        "baseFormula": "esotericResearchDepth",
+        "multiplier": 0.0375,
+        "inputs": [
+            "accountLevel",
+            "ownedPosseCount"
+        ]
+    }
+}
+```
+
+- Resolved default (Account Lv 50, ownedPosseCount 50): `Arg4 = 31`
+
 ## Caveats
 
-- Values in `descriptionArgs` are raw. `fixed` values are literal; `computed` values are annotated with a `Resolved default` line using accountLevel 50 / ownedPosseCount 50 (see *Resolved default values*). Resolved values are Astral Reign values (owned-posse research bonus applied); `accountStageGrowth` args (Swarm Mind `Arg2`) do not receive the posse bonus.
+- Values in `descriptionArgs` are raw. `fixed` values are literal; `computed` values are annotated with a `Resolved default` line using accountLevel 50 / ownedPosseCount 50 (see *Resolved default values*). Resolved values are Astral Reign values (owned-posse research bonus applied via `archiveMark`); `accountStageGrowth` args (Swarm Mind `Arg2`) do not receive the posse bonus.
 - `{Token}` and `[ArgN]` placeholders are preserved exactly as in SKeyDB source.
 - Faded Legacy variants of these same families exist (`Cursed`, `Blessed`, `Sinful`) and are deliberately excluded. The Faded Legacy `Cursed` variant is a distinct effect from the Astral Reign `Cursed` variant where both exist.
 - Some families carry extra categories (`EVENT`, `OTHER`); those extra-category variants are also excluded here.

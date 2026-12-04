@@ -79,8 +79,8 @@ console.log("Unit — resolved relic values (Account Lv 50, 50 posses)");
     ["Fixed 2", formula("fixed", null, 2)],
   ];
   const expected = [
-    182, 364, 74, 74, 56, 530, 12, 455, 184, 162, 294, 46, 118, 606, 1212, 37,
-    89, 221, 909, 147, 2,
+    203, 405, 82, 82, 62, 590, 13, 506, 205, 181, 328, 52, 131, 675, 1349, 41,
+    99, 246, 1012, 164, 2,
   ];
   cases.forEach(([label, value], index) => {
     assert(value === expected[index], `${label} = ${expected[index]} (got ${value})`);
@@ -101,9 +101,9 @@ console.log("\nUnit — accountStageGrowth ignores posse; HSR doubles computed r
   const esotericHsr = formula("computed", "esotericResearchDepth", 0.1, {
     hsr: true,
   });
-  // Normal: ceil(490 × 1.5 × 0.1) = 74. HSR: 74 × 2 = 148 (doubling after ceil).
-  assert(esotericNormal === 74, `esoteric normal 74 (got ${esotericNormal})`);
-  assert(esotericHsr === 148, `esoteric HSR 148 (got ${esotericHsr})`);
+  // Normal: ceil(490 x 1.67 x 0.1) = 82. HSR: 82 x 2 = 164 (doubling after ceil).
+  assert(esotericNormal === 82, `esoteric normal 82 (got ${esotericNormal})`);
+  assert(esotericHsr === 164, `esoteric HSR 164 (got ${esotericHsr})`);
 
   // Fixed rows ignore HSR.
   const fixedNormal = formula("fixed", null, 2);
@@ -113,7 +113,7 @@ console.log("\nUnit — accountStageGrowth ignores posse; HSR doubles computed r
 
 console.log("\nUnit — Crimson Brooch esoteric 0.1 at Account Lv 81 / 50 posses");
 {
-  // Normal: ceil(1074 × 1.5 × 0.1) = ceil(161.1) = 162. HSR: 162 × 2 = 324.
+  // Normal: ceil(1074 x 1.67 x 0.1) = ceil(179.358) = 180. HSR: 180 x 2 = 360.
   const crimsonNormal = formula("computed", "esotericResearchDepth", 0.1, {
     accountLevel: 81,
     ownedPosseCount: 50,
@@ -123,8 +123,8 @@ console.log("\nUnit — Crimson Brooch esoteric 0.1 at Account Lv 81 / 50 posses
     ownedPosseCount: 50,
     hsr: true,
   });
-  assert(crimsonNormal === 162, `Crimson Brooch normal 162 (got ${crimsonNormal})`);
-  assert(crimsonHsr === 324, `Crimson Brooch HSR 324 (got ${crimsonHsr})`);
+  assert(crimsonNormal === 180, `Crimson Brooch normal 180 (got ${crimsonNormal})`);
+  assert(crimsonHsr === 360, `Crimson Brooch HSR 360 (got ${crimsonHsr})`);
 }
 
 function makeTag(
