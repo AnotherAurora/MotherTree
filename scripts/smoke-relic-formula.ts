@@ -55,36 +55,94 @@ function formula(
 
 console.log("Unit — resolved relic values (Account Lv 50, 50 posses)");
 {
+  // Per-trigger multipliers: these match the research file's `Resolved default`
+  // rows exactly. The DB stores the trigger count folded in (see the next
+  // block), so multi-trigger relics resolve higher in the live picker.
   const cases: Array<[string, number]> = [
     ["Arcana Archive (occult 0.12)", formula("computed", "occultResearchDepth", 0.12)],
     ["Arcana Relic (occult 0.24)", formula("computed", "occultResearchDepth", 0.24)],
     ["Blessed Blood (esoteric 0.1)", formula("computed", "esotericResearchDepth", 0.1)],
-    ["Crimson Brooch (esoteric 0.1)", formula("computed", "esotericResearchDepth", 0.1)],
+    ["Crimson Brooch (esoteric 0.14)", formula("computed", "esotericResearchDepth", 0.14)],
     ["Dearest Babe (esoteric 0.075)", formula("computed", "esotericResearchDepth", 0.075)],
-    ["Deceased's Chrono (occult 0.35)", formula("computed", "occultResearchDepth", 0.35)],
-    ["Filigree Agate (esoteric 0.015)", formula("computed", "esotericResearchDepth", 0.015)],
+    ["Deceased's Chrono (occult 0.5)", formula("computed", "occultResearchDepth", 0.5)],
+    ["Filigree Agate (esoteric 0.0175)", formula("computed", "esotericResearchDepth", 0.0175)],
     ["Forgotten Prelude (occult 0.3)", formula("computed", "occultResearchDepth", 0.3)],
     ["Guardian Hand (esoteric 0.25)", formula("computed", "esotericResearchDepth", 0.25)],
-    ["Highest Honor (esoteric 0.22)", formula("computed", "esotericResearchDepth", 0.22)],
+    ["Highest Honor (esoteric 0.3)", formula("computed", "esotericResearchDepth", 0.3)],
     ["Hyperstring Pocketwatch (esoteric 0.4)", formula("computed", "esotericResearchDepth", 0.4)],
-    ["Iron Lock (esoteric 0.0625)", formula("computed", "esotericResearchDepth", 0.0625)],
+    ["Iron Lock (esoteric 0.075)", formula("computed", "esotericResearchDepth", 0.075)],
     ["Nameless Appendage (esoteric 0.16)", formula("computed", "esotericResearchDepth", 0.16)],
     ["Nettle Vest (occult 0.4)", formula("computed", "occultResearchDepth", 0.4)],
     ["Neurotoxin (occult 0.8)", formula("computed", "occultResearchDepth", 0.8)],
-    ["Our Home (esoteric 0.05)", formula("computed", "esotericResearchDepth", 0.05)],
+    ["Our Home (esoteric 0.07)", formula("computed", "esotericResearchDepth", 0.07)],
     ["Phantom Hand (esoteric 0.12)", formula("computed", "esotericResearchDepth", 0.12)],
     ["Preserved Butterfly (esoteric 0.3)", formula("computed", "esotericResearchDepth", 0.3)],
+    ["Prophet's Lamp (occult 0.3)", formula("computed", "occultResearchDepth", 0.3)],
+    ["Prophet's Lamp (occult 0.15)", formula("computed", "occultResearchDepth", 0.15)],
+    ["Silent Prelude (esoteric 0.015)", formula("computed", "esotericResearchDepth", 0.015)],
+    ["Sparganum (esoteric 0.13)", formula("computed", "esotericResearchDepth", 0.13)],
+    ["Swarm Mind (esoteric 0.02)", formula("computed", "esotericResearchDepth", 0.02)],
+    [
+      "Swarm Mind (accountStageGrowth 0.005)",
+      formula("computed", "accountStageGrowth", 0.005),
+    ],
+    ["Tiny Music Box (esoteric 0.09)", formula("computed", "esotericResearchDepth", 0.09)],
+    ["Tiny Music Box (esoteric 0.04)", formula("computed", "esotericResearchDepth", 0.04)],
     ["Uncanny Salve (occult 0.6)", formula("computed", "occultResearchDepth", 0.6)],
     ["Voyager's Parasol (esoteric 0.2)", formula("computed", "esotericResearchDepth", 0.2)],
+    ["Weathervane (esoteric 0.0375)", formula("computed", "esotericResearchDepth", 0.0375)],
     ["Fixed 2", formula("fixed", null, 2)],
   ];
   const expected = [
-    203, 405, 82, 82, 62, 590, 13, 506, 205, 181, 328, 52, 131, 675, 1349, 41,
-    99, 246, 1012, 164, 2,
+    203, 405, 82, 115, 62, 843, 15, 506, 205, 246, 328, 62, 131, 675, 1349, 58,
+    99, 246, 506, 253, 13, 107, 17, 3, 74, 33, 1012, 164, 31, 2,
   ];
   cases.forEach(([label, value], index) => {
     assert(value === expected[index], `${label} = ${expected[index]} (got ${value})`);
   });
+}
+
+console.log(
+  "\nUnit — folded per-turn values (trigger count baked into value_scalar)",
+);
+{
+  // The DB stores max per-turn amounts, so a relic with N triggers resolves to
+  // roughly N times its research `Resolved default` (ceil per row).
+  const cases: Array<[string, number, number]> = [
+    ["Arcana Archive (occult 0.36, x3)", formula("computed", "occultResearchDepth", 0.36), 607],
+    ["Deceased's Chrono (occult 1.5, x3)", formula("computed", "occultResearchDepth", 1.5), 2529],
+    ["Filigree Agate (esoteric 0.2625, x15)", formula("computed", "esotericResearchDepth", 0.2625), 215],
+    ["Iron Lock (esoteric 0.3, x4)", formula("computed", "esotericResearchDepth", 0.3), 246],
+    ["Uncanny Salve (occult 1.2, x2)", formula("computed", "occultResearchDepth", 1.2), 2023],
+  ];
+  for (const [label, value, expected] of cases) {
+    assert(value === expected, `${label} = ${expected} (got ${value})`);
+  }
+}
+
+console.log("\nUnit — owned-posse bonus caps at 66 posses");
+{
+  // P = 66 ⇒ posseMult 1.99. P = 80 clamps to 66.
+  const esoteric66 = formula("computed", "esotericResearchDepth", 0.1, {
+    ownedPosseCount: 66,
+  });
+  const esoteric80 = formula("computed", "esotericResearchDepth", 0.1, {
+    ownedPosseCount: 80,
+  });
+  const esoteric66Hsr = formula("computed", "esotericResearchDepth", 0.1, {
+    ownedPosseCount: 66,
+    hsr: true,
+  });
+  const occult66 = formula("computed", "occultResearchDepth", 0.8, {
+    ownedPosseCount: 66,
+  });
+  assert(esoteric66 === 98, `esoteric 0.1 at P=66 = 98 (got ${esoteric66})`);
+  assert(esoteric66Hsr === 196, `esoteric 0.1 at P=66 HSR = 196 (got ${esoteric66Hsr})`);
+  assert(occult66 === 1607, `occult 0.8 at P=66 = 1607 (got ${occult66})`);
+  assert(
+    esoteric80 === esoteric66,
+    `P=80 clamps to P=66 (${esoteric80} vs ${esoteric66})`,
+  );
 }
 
 console.log("\nUnit — accountStageGrowth ignores posse; HSR doubles computed rows");
@@ -111,20 +169,20 @@ console.log("\nUnit — accountStageGrowth ignores posse; HSR doubles computed r
   assert(fixedNormal === fixedHsr, `fixed HSR-immune (${fixedNormal} vs ${fixedHsr})`);
 }
 
-console.log("\nUnit — Crimson Brooch esoteric 0.1 at Account Lv 81 / 50 posses");
+console.log("\nUnit — Crimson Brooch esoteric 0.14 at Account Lv 81 / 50 posses");
 {
-  // Normal: ceil(1074 x 1.67 x 0.1) = ceil(179.358) = 180. HSR: 180 x 2 = 360.
-  const crimsonNormal = formula("computed", "esotericResearchDepth", 0.1, {
+  // Normal: ceil(1074 x 1.67 x 0.14) = ceil(251.101) = 252. HSR: 252 x 2 = 504.
+  const crimsonNormal = formula("computed", "esotericResearchDepth", 0.14, {
     accountLevel: 81,
     ownedPosseCount: 50,
   });
-  const crimsonHsr = formula("computed", "esotericResearchDepth", 0.1, {
+  const crimsonHsr = formula("computed", "esotericResearchDepth", 0.14, {
     accountLevel: 81,
     ownedPosseCount: 50,
     hsr: true,
   });
-  assert(crimsonNormal === 180, `Crimson Brooch normal 180 (got ${crimsonNormal})`);
-  assert(crimsonHsr === 360, `Crimson Brooch HSR 360 (got ${crimsonHsr})`);
+  assert(crimsonNormal === 252, `Crimson Brooch normal 252 (got ${crimsonNormal})`);
+  assert(crimsonHsr === 504, `Crimson Brooch HSR 504 (got ${crimsonHsr})`);
 }
 
 function makeTag(

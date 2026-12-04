@@ -18,7 +18,7 @@ Public (`(public)` route group, anon-readable) tool at `src/app/(public)/relic-p
 
 Inputs:
 
-- `Account Level` (1–100, default 50) and `Owned Posse` (1–50, default 50), both clamped.
+- `Account Level` (1–100, default 50) and `Owned Posse` (1–66, default 50), both clamped.
 - `HSR` checkbox: doubles the resolved value of every `relic_tag_manifestation` row whose `kind` is `computed` (applied after the ceil). `fixed` rows are unaffected.
 
 Eligibility: `relic.is_damage = true` AND (`relic.required_realm` is null OR the realm is present in the team's resolved realms after replacement). Selecting is unlimited and non-repeating.
@@ -91,14 +91,14 @@ Source: `dansa/SKeyDB` commit `c8c05ed07db583ab1dbc9930080236a9799c9c20`, `src/d
 Let `L = clamp(accountLevel, 1, 100)`, `P = clamp(ownedPosseCount, 0, 66)`, `bonus = min(99, min(P, 33) * 1 + max(P - 33, 0) * 2)` (SKeyDB `archiveMark`), `posseMult = 1 + bonus / 100`, `vs = relic_tag_manifestation.value_scalar` (the SKeyDB multiplier with the row's trigger count already folded in).
 
 - `fixed` → `vs` (never doubled by HSR)
-- `accountStageGrowth` → `ceil(stageGrow[L] * posseMult * vs)` (no posse bonus)
+- `accountStageGrowth` → `ceil(stageGrow[L] * vs)` (no posse bonus)
 - `esotericResearchDepth` → `ceil(stageGrow[L] * posseMult * vs)`
 - `occultResearchDepth` → `ceil(stageGrow[L] * accountDamagePower[L]/100 * posseMult * vs)`
-- HSR → the resolved `computed` value **doubled after the ceil** (e.g. Crimson Brooch at L=81, P=50: `ceil(1074 x 1.67 x 0.1) = 180` → `360` with HSR).
+- HSR → the resolved `computed` value **doubled after the ceil** (e.g. Crimson Brooch at L=81, P=50: `ceil(1074 x 1.67 x 0.14) = 252` → `504` with HSR).
 
 `posseMult` is 1.67 at P=50 (1% for the first 33 posses, 2% for each beyond) and caps at 1.99 from P=66. `accountDamagePower` changed for levels 61-100 (L50 stays 206); `stageGrow` is unchanged.
 
-Reference values at L=50, P=50, no HSR: Arcana Archive 203, Arcana Relic 405, Blessed Blood 82, Deceased's Chrono 590, Neurotoxin 1349, Nettle Vest 675, Uncanny Salve 1012, Voyager's Parasol 164. The research notes `.reference/relic_astral_reign_research.md` list all origins.
+Because `vs` already folds the row's max trigger count, multi-trigger relics resolve higher than their per-trigger research value. The research notes' `Resolved default` lines are **per trigger**; at L=50, P=50, no HSR: Arcana Archive 203, Arcana Relic 405, Blessed Blood 82, Deceased's Chrono 843, Neurotoxin 1349, Nettle Vest 675, Uncanny Salve 1012, Voyager's Parasol 164, Crimson Brooch 115, Highest Honor 246, Iron Lock 62. Folded per-turn examples at the same inputs: Arcana Archive 607 (0.12 x 3), Arcana Relic 1214 (0.24 x 3), Deceased's Chrono 2529 (0.5 x 3), Filigree Agate 215 (0.0175 x 15), Iron Lock 246 (0.075 x 4), Uncanny Salve 2023 (0.6 x 2), Voyager's Parasol 328 (0.2 x 2). The research notes `.reference/relic_astral_reign_research.md` list all origins.
 
 If you change the formula, update `relic-research-curve.ts` and the expected table in the smoke script together.
 
