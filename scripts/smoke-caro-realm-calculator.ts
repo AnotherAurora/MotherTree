@@ -4,22 +4,22 @@
  */
 import {
   clampCurrentHp,
+  computeBaseCrimsonFrenzy,
   computeBaseCrimsonFurnaceRegen,
   computeBaseDevourShield,
   computeBaseDevourStr,
   computeBaseEmbryoFusionRegen,
-  computeBasePropagationFiesta,
-  computeBasePropaguleFiesta,
+  computeBasePropaguleCrimsonFrenzy,
   computeBattleEndCrimsonFurnaceGain,
   computeCaroRealmCalculator,
+  computeCrimsonFrenzyFromRm,
   computeDevourShieldFromRm,
   computeDevourStrFromRm,
   computePropagationCrimsonFurnaceRegen,
   computePropagationEmbryoFusionRegen,
-  computePropagationFiestaFromRm,
-  computePropaguleFiestaFromRm,
-  computeRmNeededForNextPropagationFiesta,
-  computeRmNeededForNextPropaguleFiesta,
+  computePropaguleCrimsonFrenzyFromRm,
+  computeRmNeededForNextCrimsonFrenzy,
+  computeRmNeededForNextPropaguleCrimsonFrenzy,
   missingHpFraction,
   resolveCaroRealmFlags,
 } from "../src/lib/path-carver/caro-realm-calculator";
@@ -148,69 +148,69 @@ assert(
   "40 1622 RM108 pure → 17.5",
 );
 
-console.log("\nPropagation Fiesta (RTM 19 / 51 / 22 / 52)");
-assert(computeBasePropagationFiesta() === 20, "base fiesta 20");
-assert(computeBasePropaguleFiesta() === 40, "base propagule 40");
+console.log("\nCrimson Frenzy (RTM 19 / 51 / 22 / 52)");
+assert(computeBaseCrimsonFrenzy() === 20, "base crimson frenzy 20");
+assert(computeBasePropaguleCrimsonFrenzy() === 40, "base propagule 40");
 assert(
-  computePropagationFiestaFromRm(434, true) === 9,
+  computeCrimsonFrenzyFromRm(434, true) === 9,
   "51 pure RM434 → ceil(8.68)=9",
 );
 assert(
-  computePropaguleFiestaFromRm(434, true) === 18,
+  computePropaguleCrimsonFrenzyFromRm(434, true) === 18,
   "52 pure RM434 → ceil(17.36)=18",
 );
 assert(
-  computePropagationFiestaFromRm(434, false) === 5,
+  computeCrimsonFrenzyFromRm(434, false) === 5,
   "51 not pure RM434 → ceil(4.34)=5",
 );
 assert(
-  computePropaguleFiestaFromRm(8.1, false) === 1,
+  computePropaguleCrimsonFrenzyFromRm(8.1, false) === 1,
   "52 RM 8.1→9 not pure → ceil(0.18)=1",
 );
 
 console.log("\nRM needed for +1 (RTM 51 / 52)");
 assert(
-  computeRmNeededForNextPropagationFiesta(0, false) === 1,
+  computeRmNeededForNextCrimsonFrenzy(0, false) === 1,
   "51 RM 0 → need 1",
 );
 assert(
-  computeRmNeededForNextPropagationFiesta(434, false) === 67,
+  computeRmNeededForNextCrimsonFrenzy(434, false) === 67,
   "51 not pure RM434 (fromRm 5) → need 67 to reach ceil RM 501",
 );
 assert(
-  computeRmNeededForNextPropagationFiesta(100, false) === 1,
+  computeRmNeededForNextCrimsonFrenzy(100, false) === 1,
   "51 not pure RM100 (fromRm 1) → need 1",
 );
 assert(
-  computeRmNeededForNextPropagationFiesta(434, true) === 17,
+  computeRmNeededForNextCrimsonFrenzy(434, true) === 17,
   "51 pure RM434 (fromRm 9) → need 17 to reach ceil RM 451",
 );
 assert(
-  computeRmNeededForNextPropagationFiesta(50, true) === 1,
+  computeRmNeededForNextCrimsonFrenzy(50, true) === 1,
   "51 pure RM50 (fromRm 1) → need 1",
 );
 assert(
-  computeRmNeededForNextPropaguleFiesta(434, false) === 17,
+  computeRmNeededForNextPropaguleCrimsonFrenzy(434, false) === 17,
   "52 not pure RM434 (fromRm 9) → need 17",
 );
 assert(
-  computeRmNeededForNextPropaguleFiesta(8.1, false) === 42.9,
+  computeRmNeededForNextPropaguleCrimsonFrenzy(8.1, false) === 42.9,
   "52 not pure RM 8.1 (fromRm 1) → need 42.9 to reach ceil RM 51",
 );
 assert(
-  computeRmNeededForNextPropaguleFiesta(434, true) === 17,
+  computeRmNeededForNextPropaguleCrimsonFrenzy(434, true) === 17,
   "52 pure RM434 (fromRm 18) → need 17 to reach ceil RM 451",
 );
 assert(
-  computeRmNeededForNextPropagationFiesta(-5, false) === 1,
+  computeRmNeededForNextCrimsonFrenzy(-5, false) === 1,
   "51 negative RM clamps → need 1",
 );
 assert(
-  computeRmNeededForNextPropagationFiesta(Number.NaN, false) === 1,
+  computeRmNeededForNextCrimsonFrenzy(Number.NaN, false) === 1,
   "51 NaN RM clamps → need 1",
 );
 assert(
-  computeRmNeededForNextPropagationFiesta(1e16, false) === 0.1,
+  computeRmNeededForNextCrimsonFrenzy(1e16, false) === 0.1,
   "51 huge RM float-loss floor → 0.1 (never 0)",
 );
 
@@ -233,14 +233,14 @@ console.log("\nIntegration — full HP");
   assert(r.totalShield === 400, "total shield");
   assert(r.baseStr === 200, "str 200");
   assert(r.totalStr === 200, "total str");
-  assert(r.totalPropagationFiesta === 0, "caro fiesta 0");
-  assert(r.totalPropaguleFiesta === 0, "caro propagule 0");
+  assert(r.totalCrimsonFrenzy === 0, "caro crimson frenzy 0");
+  assert(r.totalPropaguleCrimsonFrenzy === 0, "caro propagule 0");
   assert(
-    r.rmNeededForNextPropagationFiesta === 0,
-    "caro mode → no fiesta RM-needed row",
+    r.rmNeededForNextCrimsonFrenzy === 0,
+    "caro mode → no crimson frenzy RM-needed row",
   );
   assert(
-    r.rmNeededForNextPropaguleFiesta === 0,
+    r.rmNeededForNextPropaguleCrimsonFrenzy === 0,
     "caro mode → no propagule RM-needed row",
   );
 }
@@ -257,6 +257,7 @@ console.log("\nIntegration — 0 HP + pure + RM");
   });
   assert(r.missingHpFraction === 1, "L=1");
   assert(r.isPure === true, "pure");
+  assert(r.realmMasteryBonus === 0, "base caro has no Pure Realm RM bonus");
   assert(r.baseEmbryoFusionRegen === 60, "embryo 60");
   assert(r.baseCrimsonFurnaceRegen === 600, "furnace pure 600");
   assert(r.baseShield === 800, "shield 800");
@@ -312,25 +313,50 @@ console.log("\nIntegration — Propagation mode");
   });
   assert(r.mode === "propagation", "mode");
   assert(r.missingHpFraction === 0.4, "L=0.4");
+  assert(r.realmMasteryBonus === 250, "propagation pure adds 250 RM");
   assert(r.baseEmbryoFusionRegen === 70, "embryo ceil(50*1.4)=70");
   assert(r.baseCrimsonFurnaceRegen === 400, "furnace 10% of 4000");
   assert(r.battleEndCrimsonFurnaceGain === 0, "no battle-end row");
   assert(r.totalShield === 0, "no devour");
   assert(r.totalStr === 0, "no devour str");
-  assert(r.basePropagationFiesta === 20, "fiesta base 20");
-  assert(r.propagationFiestaFromRm === 9, "fiesta RM pure 9");
+  assert(r.baseCrimsonFrenzy === 20, "crimson frenzy base 20");
   assert(
-    r.rmNeededForNextPropagationFiesta === 17,
-    "fiesta RM-needed pure 17",
+    r.crimsonFrenzyFromRm === 14,
+    "crimson frenzy RM 434+250 pure → 14",
   );
-  assert(r.totalPropagationFiesta === 29, "fiesta total 29");
-  assert(r.basePropaguleFiesta === 40, "propagule base 40");
-  assert(r.propaguleFiestaFromRm === 18, "propagule RM pure 18");
   assert(
-    r.rmNeededForNextPropaguleFiesta === 17,
+    r.rmNeededForNextCrimsonFrenzy === 17,
+    "crimson frenzy RM-needed pure 17",
+  );
+  assert(r.totalCrimsonFrenzy === 34, "crimson frenzy total 34");
+  assert(r.basePropaguleCrimsonFrenzy === 40, "propagule base 40");
+  assert(
+    r.propaguleCrimsonFrenzyFromRm === 28,
+    "propagule RM 434+250 pure → 28",
+  );
+  assert(
+    r.rmNeededForNextPropaguleCrimsonFrenzy === 17,
     "propagule RM-needed pure 17",
   );
-  assert(r.totalPropaguleFiesta === 58, "propagule total 58");
+  assert(r.totalPropaguleCrimsonFrenzy === 68, "propagule total 68");
+}
+
+console.log("\nIntegration — Propagation not pure");
+{
+  const r = computeCaroRealmCalculator({
+    mode: "propagation",
+    teamMaxHp: 10_000,
+    currentHp: 6_000,
+    realmMastery: 434,
+    primordiaChaos: false,
+    pureRealm: false,
+  });
+  assert(r.realmMasteryBonus === 0, "propagation not pure → no RM bonus");
+  assert(r.crimsonFrenzyFromRm === 5, "crimson frenzy RM 434 not pure → 5");
+  assert(
+    r.propaguleCrimsonFrenzyFromRm === 9,
+    "propagule RM 434 not pure → 9",
+  );
 }
 
 console.log("\nAll caro-realm-calculator smoke checks passed.\n");

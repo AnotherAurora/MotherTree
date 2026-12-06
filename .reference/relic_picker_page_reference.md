@@ -18,7 +18,7 @@ Public (`(public)` route group, anon-readable) tool at `src/app/(public)/relic-p
 
 Inputs:
 
-- `Account Level` (1–100, default 50) and `Owned Posse` (1–50, default 50), both clamped.
+- `Account Level` (1–100, default 50) and `Owned Posse` (1–66, default 50), both clamped.
 - `HSR` checkbox: doubles the resolved value of every `relic_tag_manifestation` row whose `kind` is `computed` (applied after the ceil). `fixed` rows are unaffected.
 
 Eligibility: `relic.is_damage = true` AND (`relic.required_realm` is null OR the realm is present in the team's resolved realms after replacement). Selecting is unlimited and non-repeating.
@@ -86,17 +86,19 @@ Relic rows are injected by `buildRelicManifestations`, which sets `requiredRealm
 
 ## 5. Computed-arg formula (SKeyDB)
 
-Source: `dansa/SKeyDB` commit `b7a70c00a33a031811fa88d9fd8dd7564ca286c1`, `src/data/public-v3/metadata/gameplay-math.json` (curve) and `src/domain/public-description-args.ts` (semantics). Vendored in `relic-research-curve.ts`.
+Source: `dansa/SKeyDB` commit `c8c05ed07db583ab1dbc9930080236a9799c9c20`, `src/data/public-v3/metadata/gameplay-math.json` (curve) and `src/domain/public-description-args.ts` (semantics). Vendored in `relic-research-curve.ts`.
 
-Let `L = clamp(accountLevel, 1, 100)`, `P = min(ownedPosseCount, 50)`, `posseMult = 1 + P * 0.01`, `vs = relic_tag_manifestation.value_scalar` (the effect multiplier).
+Let `L = clamp(accountLevel, 1, 100)`, `P = clamp(ownedPosseCount, 0, 66)`, `bonus = min(99, min(P, 33) * 1 + max(P - 33, 0) * 2)` (SKeyDB `archiveMark`), `posseMult = 1 + bonus / 100`, `vs = relic_tag_manifestation.value_scalar` (the SKeyDB multiplier with the row's trigger count already folded in).
 
 - `fixed` → `vs` (never doubled by HSR)
-- `accountStageGrowth` → `ceil(stageGrow[L] * posseMult * vs)` (no posse bonus)
+- `accountStageGrowth` → `ceil(stageGrow[L] * vs)` (no posse bonus)
 - `esotericResearchDepth` → `ceil(stageGrow[L] * posseMult * vs)`
 - `occultResearchDepth` → `ceil(stageGrow[L] * accountDamagePower[L]/100 * posseMult * vs)`
-- HSR → the resolved `computed` value **doubled after the ceil** (e.g. Crimson Brooch at L=81, P=50: `ceil(1074 × 1.5 × 0.1) = 162` → `324` with HSR).
+- HSR → the resolved `computed` value **doubled after the ceil** (e.g. Crimson Brooch at L=81, P=50: `ceil(1074 x 1.67 x 0.14) = 252` → `504` with HSR).
 
-Reference values at L=50, P=50, no HSR: Arcana Archive 182, Arcana Relic 364, Blessed Blood 74, Deceased's Chrono 530, Neurotoxin 1212, Nettle Vest 606, Uncanny Salve 909, Voyager's Parasol 147. The research notes `.reference/relic_astral_reign_research.md` list all origins.
+`posseMult` is 1.67 at P=50 (1% for the first 33 posses, 2% for each beyond) and caps at 1.99 from P=66. `accountDamagePower` changed for levels 61-100 (L50 stays 206); `stageGrow` is unchanged.
+
+Because `vs` already folds the row's max trigger count, multi-trigger relics resolve higher than their per-trigger research value. The research notes' `Resolved default` lines are **per trigger**; at L=50, P=50, no HSR: Arcana Archive 203, Arcana Relic 405, Blessed Blood 82, Deceased's Chrono 843, Neurotoxin 1349, Nettle Vest 675, Uncanny Salve 1012, Voyager's Parasol 164, Crimson Brooch 115, Highest Honor 246, Iron Lock 62. Folded per-turn examples at the same inputs: Arcana Archive 607 (0.12 x 3), Arcana Relic 1214 (0.24 x 3), Deceased's Chrono 2529 (0.5 x 3), Filigree Agate 215 (0.0175 x 15), Iron Lock 246 (0.075 x 4), Uncanny Salve 2023 (0.6 x 2), Voyager's Parasol 328 (0.2 x 2). The research notes `.reference/relic_astral_reign_research.md` list all origins.
 
 If you change the formula, update `relic-research-curve.ts` and the expected table in the smoke script together.
 
@@ -114,7 +116,7 @@ If you change the formula, update `relic-research-curve.ts` and the expected tab
 
 ### 6.1 Why the sweep is expensive
 
-The engine is **not** cheap per relic: `computeReviewTagTotals` walks the full interaction fixpoint (see `.reference/simulator_calculation_pipeline_reference.md` §1 / §3.4 / §6), and the sweep re-runs it for the baseline plus every candidate. The catalog now holds ~91 damage relics, so a single pick is ~1 baseline + tens of candidate engine runs (measured ~0.4–1.0 s each: ~23 s for a 32-candidate 4-awakener team, ~36 s for a fully geared team). Picking relics one by one is roughly `Σk` runs across the session. Running that synchronously on the main thread froze the page.
+The engine is **not** cheap per relic: `computeReviewTagTotals` walks the full interaction fixpoint (see `.reference/simulator_calculation_pipeline_reference.md` §1 / §3.4 / §6), and the sweep re-runs it for the baseline plus every candidate. The catalog now holds 112 relic families, so a single pick is ~1 baseline + tens of candidate engine runs (measured ~0.4–1.0 s each: ~23 s for a 32-candidate 4-awakener team, ~36 s for a fully geared team). Picking relics one by one is roughly `Σk` runs across the session. Running that synchronously on the main thread froze the page.
 
 ### 6.2 Performance strategy (current)
 

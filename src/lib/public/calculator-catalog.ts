@@ -28,7 +28,8 @@ export const CALCULATOR_GROUPS: readonly {
   {
     id: "realms",
     label: "Realms",
-    hubBlurb: "Chaos, Aequor, Caro, and Ultra Realm calculators.",
+    hubBlurb:
+      "Chaos, Aequor, Caro, and Ultra Realm calculators, plus a Primordia Chaos guide.",
   },
   {
     id: "covenant",
@@ -93,7 +94,7 @@ export const CALCULATOR_CATALOG: readonly CalculatorEntry[] = [
     title: "Chaos Realm",
     group: "realms",
     description:
-      "Aliemus per Posse from Realm Mastery for Chaos Realm (RTM 3 + 37).",
+      "Aliemus per Posse from Realm Mastery, plus a setup guide for reading Primordia Chaos scaling on SKeyDB.",
     relatedSlugs: [],
     pageHeading: "sr-only",
   },

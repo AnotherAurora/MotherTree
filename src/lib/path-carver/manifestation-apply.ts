@@ -125,7 +125,7 @@ export function createManifestationApplyContext(
   };
 }
 
-function realmRequirementMet(
+export function realmRequirementMet(
   requiredId: number,
   ctx: ManifestationApplyContext,
 ): boolean {

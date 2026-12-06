@@ -275,9 +275,10 @@ export default function ManualCalculatorsPage() {
         <section id="showcase-realms" className="scroll-mt-24 space-y-3">
           <h3 className={manualStepHeadingClass}>Realms</h3>
           <p className={manualBodyClass}>
-            Every realm calculator is here except Primordia Chaos (too many
-            posse-specific stat changes to show cleanly). Useful for seeing
-            exactly what Realm Mastery is doing.
+            Realm calculators for Chaos, Aequor, Caro, and Ultra. The Chaos
+            Realm tab also has a Primordia Chaos guide for setting up SKeyDB,
+            since there are too many Posse-specific stat changes to show cleanly
+            here.
           </p>
           <p className={manualBodyClass}>
             <Link

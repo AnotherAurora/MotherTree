@@ -26,6 +26,7 @@ import {
   clampAccountLevel,
   DEFAULT_ACCOUNT_LEVEL,
   DEFAULT_OWNED_POSSE_COUNT,
+  MAX_OWNED_POSSE_COUNT,
 } from "@/lib/path-carver/relic-research-curve";
 import type { RelicRankingRow } from "@/lib/path-carver/relic-candidates";
 import type { RelicCatalogEntry } from "@/lib/path-carver/relic-manifestations";
@@ -58,7 +59,6 @@ type RelicCardMeta = {
 };
 
 const MIN_OWNED_POSSE_COUNT = 1;
-const MAX_OWNED_POSSE_COUNT = 50;
 
 const MIN_NEGLIGIBLE_PERCENT = 0;
 const MAX_NEGLIGIBLE_PERCENT = 100;

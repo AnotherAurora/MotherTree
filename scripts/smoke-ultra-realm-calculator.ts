@@ -185,6 +185,7 @@ console.log("\nFull calculator — ultra combo ×N");
     chaosAwakeners: 3,
   });
   assert(r.isPure === true, "pure flag");
+  assert(r.realmMasteryBonus === 0, "base Ultra has no Pure Realm RM bonus");
   assert(r.insightChance === 200, "pure Insight 200%");
   assert(r.enemyStrDown === 3, "STR Down 1×3");
   assert(r.teamStrUp === 6, "STR Up ceil(2)×3=6");
@@ -222,14 +223,18 @@ console.log("\nFull calculator — singularity mode");
     chaosAwakeners: 2,
   });
   assert(r.insightChance === 0, "singularity Insight 0");
+  assert(r.realmMasteryBonus === 250, "singularity pure adds 250 RM");
   assert(
     r.baseSingularityBeacon === RTM_BASE_SINGULARITY_BEACON_SCALAR,
     "Beacon base 25",
   );
-  assert(r.singularityBeaconFromRm === 11, "Beacon from RM pure 11");
   assert(
-    r.rmNeededForNextSingularityBeacon === 7,
-    "Beacon RM-needed pure 7",
+    r.singularityBeaconFromRm === 18,
+    "Beacon RM 434+250 pure → 18",
+  );
+  assert(
+    r.rmNeededForNextSingularityBeacon === 37,
+    "Beacon RM-needed pure 37",
   );
   assert(
     r.totalSingularityBeacon ===
@@ -240,8 +245,8 @@ console.log("\nFull calculator — singularity mode");
     r.baseSingularityPrism === RTM_BASE_SINGULARITY_PRISM_SCALAR,
     "Prism base 15",
   );
-  assert(r.singularityPrismFromRm === 7, "Prism from RM pure 7");
-  assert(r.rmNeededForNextSingularityPrism === 33, "Prism RM-needed pure 33");
+  assert(r.singularityPrismFromRm === 11, "Prism RM 434+250 pure → 11");
+  assert(r.rmNeededForNextSingularityPrism === 50, "Prism RM-needed pure 50");
   assert(
     r.totalSingularityPrism ===
       RTM_BASE_SINGULARITY_PRISM_SCALAR + r.singularityPrismFromRm,
@@ -254,6 +259,21 @@ console.log("\nFull calculator — singularity mode");
       RTM_ULTRA_AWAKENER_CRIT_DAMAGE_SCALAR * 2,
     "singularity combo Crit 0.1×2",
   );
+}
+
+console.log("\nFull calculator — singularity not pure");
+{
+  const r = computeUltraRealmCalculator({
+    mode: "singularity",
+    teamMaxHp: 200,
+    realmMastery: 434,
+    primordiaChaos: false,
+    pureRealm: false,
+    chaosAwakeners: 2,
+  });
+  assert(r.realmMasteryBonus === 0, "singularity not pure → no RM bonus");
+  assert(r.singularityBeaconFromRm === 6, "Beacon RM 434 not pure → 6");
+  assert(r.singularityPrismFromRm === 4, "Prism RM 434 not pure → 4");
 }
 
 console.log("\nAll Ultra Realm calculator smokes passed.\n");

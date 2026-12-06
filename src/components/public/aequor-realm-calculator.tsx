@@ -19,6 +19,9 @@ import {
   type AequorRealmMode,
 } from "@/lib/path-carver/aequor-realm-calculator";
 import { TEAM_SLOT_COUNT } from "@/lib/path-carver/keyflare-harmony";
+import {
+  PURE_REALM_MASTERY_BONUS_NOTE,
+} from "@/lib/path-carver/pure-realm-mastery-bonus";
 import { cn } from "@/lib/utils";
 
 const STORAGE_KEY = "mt.calculators.aequor-realm";
@@ -489,6 +492,12 @@ export function AequorRealmCalculator() {
                 className="size-4 accent-[var(--mt-ember)]"
               />
             </div>
+
+            {result.realmMasteryBonus > 0 ? (
+              <p className="text-sm text-[var(--mt-ink-muted)]">
+                {PURE_REALM_MASTERY_BONUS_NOTE}
+              </p>
+            ) : null}
 
             <div className="space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">

@@ -336,8 +336,15 @@ export const TABLE_CONFIGS: TableConfig[] = [
       { name: "name", label: "Name", type: "text", required: true },
       { name: "tier", label: "Tier", type: "text", required: true },
       {
-        name: "required_realm",
-        label: "Required Realm",
+        name: "required_realm1",
+        label: "Required Realm 1",
+        type: "foreignKey",
+        foreignKey: { table: "realm", displayColumn: "name" },
+        inlineEditable: true,
+      },
+      {
+        name: "required_realm2",
+        label: "Required Realm 2",
         type: "foreignKey",
         foreignKey: { table: "realm", displayColumn: "name" },
         inlineEditable: true,

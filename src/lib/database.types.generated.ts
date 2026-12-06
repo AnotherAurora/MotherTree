@@ -62,6 +62,7 @@ export type Database = {
           sigil_yield: number | null
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           aliemus_regen?: number | null
           atk?: number | null
@@ -133,6 +134,7 @@ export type Database = {
           updated_at: string | null
           value_scalar: number | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           deleted_at?: string | null
@@ -216,6 +218,7 @@ export type Database = {
           value_scalar: number | null
           verified: boolean
         }
+        ComputedFields: never
         Insert: {
           awakener_id: number
           base_copies?: number
@@ -321,6 +324,7 @@ export type Database = {
           name: string
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           deleted_at?: string | null
@@ -346,6 +350,7 @@ export type Database = {
           tag_id: number
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           deleted_at?: string | null
@@ -390,6 +395,7 @@ export type Database = {
           team_unique: boolean
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           deleted_at?: string | null
@@ -421,6 +427,7 @@ export type Database = {
           stat_amount: number | null
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           deleted_at?: string | null
@@ -461,6 +468,7 @@ export type Database = {
           updated_at: string | null
           value_scalar: number | null
         }
+        ComputedFields: never
         Insert: {
           buff_target_type_restriction?:
             | Database["public"]["Enums"]["source_type"]
@@ -558,6 +566,7 @@ export type Database = {
           name: string | null
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           deleted_at?: string | null
@@ -588,6 +597,7 @@ export type Database = {
           is_damage_dealer: boolean
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           awakener_id: number
           created_at?: string | null
@@ -636,6 +646,7 @@ export type Database = {
           target_value: number | null
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           base_priority_weight?: number | null
           created_at?: string | null
@@ -706,6 +717,7 @@ export type Database = {
           slot4_wheel2_id: number | null
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           deleted_at?: string | null
@@ -925,6 +937,7 @@ export type Database = {
           desire_id: number
           id: number
         }
+        ComputedFields: never
         Insert: {
           awakener_id: number
           desire_id: number
@@ -960,6 +973,7 @@ export type Database = {
           name: string
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           deleted_at?: string | null
@@ -997,6 +1011,7 @@ export type Database = {
           updated_at: string | null
           value_scalar: number | null
         }
+        ComputedFields: never
         Insert: {
           buff_target_type_restriction?:
             | Database["public"]["Enums"]["source_type"]
@@ -1077,6 +1092,7 @@ export type Database = {
           replace: number | null
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           deleted_at?: string | null
@@ -1122,6 +1138,7 @@ export type Database = {
           updated_at: string | null
           value_scalar: number | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           deleted_at?: string | null
@@ -1189,17 +1206,20 @@ export type Database = {
           id: number
           is_damage: boolean
           name: string
-          required_realm: number | null
+          required_realm1: number | null
+          required_realm2: number | null
           tier: string
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           deleted_at?: string | null
           id?: number
           is_damage?: boolean
           name: string
-          required_realm?: number | null
+          required_realm1?: number | null
+          required_realm2?: number | null
           tier: string
           updated_at?: string | null
         }
@@ -1209,14 +1229,22 @@ export type Database = {
           id?: number
           is_damage?: boolean
           name?: string
-          required_realm?: number | null
+          required_realm1?: number | null
+          required_realm2?: number | null
           tier?: string
           updated_at?: string | null
         }
         Relationships: [
           {
-            foreignKeyName: "relic_required_realm_fkey"
-            columns: ["required_realm"]
+            foreignKeyName: "relic_required_realm1_fkey"
+            columns: ["required_realm1"]
+            isOneToOne: false
+            referencedRelation: "realm"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "relic_required_realm2_fkey"
+            columns: ["required_realm2"]
             isOneToOne: false
             referencedRelation: "realm"
             referencedColumns: ["id"]
@@ -1242,6 +1270,7 @@ export type Database = {
           updated_at: string | null
           value_scalar: number | null
         }
+        ComputedFields: never
         Insert: {
           base_formula?:
             | Database["public"]["Enums"]["relic_base_formula"]
@@ -1319,6 +1348,7 @@ export type Database = {
           target_type_display: string | null
           value: number
         }
+        ComputedFields: never
         Insert: {
           awakener_id: number
           enlightenment: number
@@ -1373,6 +1403,7 @@ export type Database = {
           synced_at: string
           tag_ids: number[]
         }
+        ComputedFields: never
         Insert: {
           id?: boolean
           synced_at?: string
@@ -1400,6 +1431,7 @@ export type Database = {
           tag_name: string
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           damage_relevance_reason?: string | null
@@ -1446,6 +1478,7 @@ export type Database = {
           target_tag_id: number | null
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           amplifies_subject?: boolean
           buff_target_type_restriction?:
@@ -1505,6 +1538,7 @@ export type Database = {
           stat_amount: number | null
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           deleted_at?: string | null
@@ -1549,6 +1583,7 @@ export type Database = {
           value_scalar: number | null
           wheel_id: number | null
         }
+        ComputedFields: never
         Insert: {
           buff_target_type_restriction?:
             | Database["public"]["Enums"]["source_type"]

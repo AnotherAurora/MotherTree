@@ -19,6 +19,7 @@ import {
   DEFAULT_AWAKENER_ENLIGHTENMENT,
   AWAKENER_ENLIGHTENMENT_OPTIONS,
 } from "@/lib/enlightenment-options";
+import { MAX_OWNED_POSSE_COUNT } from "@/lib/path-carver/relic-research-curve";
 import type { AnchoredAwakenerState } from "@/lib/path-carver/types";
 import { validateBuildStep } from "@/lib/path-carver/validation";
 import {
@@ -535,13 +536,13 @@ export function RelicTeamBuilder({
               htmlFor="owned-posse"
               className="text-xs font-medium uppercase tracking-wide text-[var(--mt-ink-muted)]"
             >
-              Owned Posse (1–50)
+              Owned Posse (1–{MAX_OWNED_POSSE_COUNT})
             </Label>
             <Input
               id="owned-posse"
               type="number"
               min={1}
-              max={50}
+              max={MAX_OWNED_POSSE_COUNT}
               autoComplete="off"
               value={ownedPosseText}
               onChange={(event) => onOwnedPosseTextChange(event.target.value)}

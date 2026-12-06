@@ -675,7 +675,8 @@ export function buildPublicRelicCatalog(
     relicId: row.id,
     name: row.name ?? `#${row.id}`,
     tier: row.tier,
-    requiredRealmId: row.required_realm,
+    requiredRealmId: row.required_realm1,
+    requiredRealmId2: row.required_realm2,
     isDamage: row.is_damage === true,
   }));
 

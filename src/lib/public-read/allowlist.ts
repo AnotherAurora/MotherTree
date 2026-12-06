@@ -144,7 +144,7 @@ export const PUBLIC_TABLE_COLUMNS = {
     "buff_target_type_restriction",
     "required_realm",
   ],
-  relic: ["id", "name", "tier", "required_realm", "is_damage"],
+  relic: ["id", "name", "tier", "required_realm1", "required_realm2", "is_damage"],
   relic_tag_manifestation: [
     "id",
     "relic_id",
