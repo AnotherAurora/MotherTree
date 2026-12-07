@@ -23,6 +23,7 @@ import {
   resolveRelicValueScalar,
   type RelicBaseFormula,
 } from "../src/lib/path-carver/relic-research-curve";
+import { resolveRelicTooltipRows } from "../src/lib/path-carver/relic-tooltip";
 import {
   createEmptyTeamData,
   type Awakener,
@@ -56,8 +57,8 @@ function formula(
 console.log("Unit — resolved relic values (Account Lv 50, 50 posses)");
 {
   // Per-trigger multipliers: these match the research file's `Resolved default`
-  // rows exactly. The DB stores the trigger count folded in (see the next
-  // block), so multi-trigger relics resolve higher in the live picker.
+  // rows exactly. The DB also stores the row's trigger count (`instance_count`),
+  // which the engine applies after the per-trigger ceil (see the next block).
   const cases: Array<[string, number]> = [
     ["Arcana Archive (occult 0.12)", formula("computed", "occultResearchDepth", 0.12)],
     ["Arcana Relic (occult 0.24)", formula("computed", "occultResearchDepth", 0.24)],
@@ -103,20 +104,37 @@ console.log("Unit — resolved relic values (Account Lv 50, 50 posses)");
 }
 
 console.log(
-  "\nUnit — folded per-turn values (trigger count baked into value_scalar)",
+  "\nUnit — per-trigger ceil × instance_count (Account Lv 50, 50 posses)",
 );
 {
-  // The DB stores max per-turn amounts, so a relic with N triggers resolves to
-  // roughly N times its research `Resolved default` (ceil per row).
-  const cases: Array<[string, number, number]> = [
-    ["Arcana Archive (occult 0.36, x3)", formula("computed", "occultResearchDepth", 0.36), 607],
-    ["Deceased's Chrono (occult 1.5, x3)", formula("computed", "occultResearchDepth", 1.5), 2529],
-    ["Filigree Agate (esoteric 0.2625, x15)", formula("computed", "esotericResearchDepth", 0.2625), 215],
-    ["Iron Lock (esoteric 0.3, x4)", formula("computed", "esotericResearchDepth", 0.3), 246],
-    ["Uncanny Salve (occult 1.2, x2)", formula("computed", "occultResearchDepth", 1.2), 2023],
+  // The game grants an integer amount per trigger, then sums: the resolver ceils
+  // the per-trigger scalar and `buildRelicManifestations` multiplies by
+  // `instance_count`. This is NOT the same as ceil(base × perTrigger × count).
+  const cases: Array<[string, number, number, number]> = [
+    ["Arcana Archive (occult 0.12 x3)", formula("computed", "occultResearchDepth", 0.12), 3, 609],
+    ["Arcana Relic (occult 0.24 x3)", formula("computed", "occultResearchDepth", 0.24), 3, 1215],
+    ["Dearest Babe (esoteric 0.075 x3)", formula("computed", "esotericResearchDepth", 0.075), 3, 186],
+    ["Deceased's Chrono (occult 0.5 x3)", formula("computed", "occultResearchDepth", 0.5), 3, 2529],
+    ["Filigree Agate (esoteric 0.0175 x15)", formula("computed", "esotericResearchDepth", 0.0175), 15, 225],
+    ["Forgotten Prelude (occult 0.3 x2)", formula("computed", "occultResearchDepth", 0.3), 2, 1012],
+    ["Hierophant's Staff (occult 0.06 x5)", formula("computed", "occultResearchDepth", 0.06), 5, 510],
+    ["Iron Lock (esoteric 0.075 x4)", formula("computed", "esotericResearchDepth", 0.075), 4, 248],
+    ["Our Home (esoteric 0.07 x2)", formula("computed", "esotericResearchDepth", 0.07), 2, 116],
+    ["Safe Passage (occult 0.06 x3)", formula("computed", "occultResearchDepth", 0.06), 3, 306],
+    ["Silent Prelude (esoteric 0.015 x15)", formula("computed", "esotericResearchDepth", 0.015), 15, 195],
+    ["Spyglass (esoteric 0.0175 x6)", formula("computed", "esotericResearchDepth", 0.0175), 6, 90],
+    ["Swarm Mind (esoteric 0.02 x5)", formula("computed", "esotericResearchDepth", 0.02), 5, 85],
+    ["Tiny Music Box (esoteric 0.04 x5)", formula("computed", "esotericResearchDepth", 0.04), 5, 165],
+    ["Uncanny Salve (occult 0.6 x2)", formula("computed", "occultResearchDepth", 0.6), 2, 2024],
+    ["Voyager's Parasol (esoteric 0.2 x2)", formula("computed", "esotericResearchDepth", 0.2), 2, 328],
+    ["Weathervane (esoteric 0.0375 x2)", formula("computed", "esotericResearchDepth", 0.0375), 2, 62],
   ];
-  for (const [label, value, expected] of cases) {
-    assert(value === expected, `${label} = ${expected} (got ${value})`);
+  for (const [label, perTrigger, count, expected] of cases) {
+    const total = perTrigger * count;
+    assert(
+      total === expected,
+      `${label}: ${perTrigger} x ${count} = ${expected} (got ${total})`,
+    );
   }
 }
 
@@ -279,6 +297,131 @@ function ampInteraction(
     createsBase: false,
     amplifiesSubject: true,
   };
+}
+
+console.log(
+  "\nIntegration — Filigree Agate / Silent Prelude at Account Lv 87 / 56 posses",
+);
+{
+  // Regression: each trigger grants ceil(base × per-trigger), then the total is
+  // that × instance_count. base = 1137 × 1.79 = 2035.23.
+  //   Filigree Agate: ceil(2035.23 × 0.0175) = 36 → 36 × 15 = 540
+  //   Silent Prelude: ceil(2035.23 × 0.015)  = 31 → 31 × 15 = 465
+  //
+  // `buildRelicManifestations` folds the trigger count into `valueScalar` and
+  // leaves `Manifestation.instanceCount = 1`, because the interaction pass seeds
+  // modifier values from the manifestation scalar only.
+  const strTag = makeTag(3, "Support.STR Up");
+  const activeTag = makeTag(1, "Attacker.Active Damage", { layer: "pre_add" });
+  const inputs = { accountLevel: 87, ownedPosseCount: 56, hsr: false };
+  const awakeners = [makeAwakener(1)];
+
+  const makeStrRelic = (
+    relicId: number,
+    name: string,
+    valueScalar: number,
+  ): RelicCatalogEntry => ({
+    relicId,
+    name,
+    tier: "Gold",
+    requiredRealmId: null,
+    requiredRealmId2: null,
+    isDamage: true,
+    manifestations: [
+      {
+        id: relicId * 1000,
+        tagId: strTag.id,
+        tagName: strTag.tagName,
+        triggerCondition: null,
+        valueScalar,
+        instanceCount: 15,
+        kind: "computed",
+        baseFormula: "esotericResearchDepth",
+        targetType: "aoe",
+        dependencyStat: null,
+        isAccumulating: false,
+        isPercent: false,
+      },
+    ],
+  });
+
+  const cases: Array<[string, number, number, number]> = [
+    ["Filigree Agate", 0.0175, 36, 540],
+    ["Silent Prelude", 0.015, 31, 465],
+  ];
+  for (const [name, valueScalar, perTrigger, total] of cases) {
+    const relic = makeStrRelic(1, name, valueScalar);
+    const injected = buildRelicManifestations(relic, inputs);
+    assert(
+      injected[0]?.valueScalar === total,
+      `${name} folded value ${total} (got ${injected[0]?.valueScalar})`,
+    );
+    assert(
+      injected[0]?.instanceCount === 1,
+      `${name} manifestation instanceCount 1 (got ${injected[0]?.instanceCount})`,
+    );
+
+    const teamData: TeamData = {
+      ...createEmptyTeamData(),
+      awakeners,
+      tagsById: { [strTag.id]: strTag },
+      manifestations: injected,
+    };
+    const { applyContext } = createRelicRankingContext(teamData, [1]);
+    const { totalsByTagId } = computeReviewTagTotals(teamData, applyContext, {
+      totalsOnly: true,
+    });
+    assert(
+      totalsByTagId.get(strTag.id) === total,
+      `${name} engine total ${total} (got ${totalsByTagId.get(strTag.id)})`,
+    );
+
+    const tooltip = resolveRelicTooltipRows(relic, inputs)[0]!;
+    assert(
+      tooltip.perTrigger === perTrigger &&
+        tooltip.instanceCount === 15 &&
+        tooltip.value === total,
+      `${name} tooltip ${perTrigger} x 15 = ${total} (got ${tooltip.perTrigger}, ${tooltip.instanceCount}, ${tooltip.value})`,
+    );
+
+    // Interaction regression: the relic's full folded value must drive its
+    // modifier effect (`add_scaled` factor 1), not just one trigger.
+    const interactionData: TeamData = {
+      ...createEmptyTeamData(),
+      awakeners,
+      tagsById: { [activeTag.id]: activeTag, [strTag.id]: strTag },
+      manifestations: [makeActiveDamageManifestation(activeTag, 1000), ...injected],
+      defaultInteractions: [
+        {
+          id: 4,
+          modifierTagId: strTag.id,
+          modifierTagName: strTag.tagName,
+          targetTagId: activeTag.id,
+          targetTagName: activeTag.tagName,
+          mathOperation: "add_scaled",
+          defaultFactor: 1,
+          buffTargetTypeRestriction: null,
+          createsBase: false,
+          amplifiesSubject: true,
+        },
+      ],
+    };
+    const interactionTotals = computeReviewTagTotals(
+      interactionData,
+      createManifestationApplyContext(
+        awakeners,
+        [1],
+        new Map(),
+        [],
+        interactionData.manifestations,
+      ),
+      { totalsOnly: true },
+    ).totalsByTagId;
+    assert(
+      interactionTotals.get(activeTag.id) === 1000 + total,
+      `${name} adds full ${total} into Active Damage (got ${interactionTotals.get(activeTag.id)})`,
+    );
+  }
 }
 
 console.log("\nIntegration — relic amplifies an awakener damage tag (affects others)");

@@ -1258,6 +1258,7 @@ export type Database = {
           deleted_at: string | null
           dependency_stat: Database["public"]["Enums"]["all_stats"] | null
           id: number
+          instance_count: number
           is_accumulating: boolean
           is_ignored: boolean
           is_permanent: boolean | null
@@ -1279,6 +1280,7 @@ export type Database = {
           deleted_at?: string | null
           dependency_stat?: Database["public"]["Enums"]["all_stats"] | null
           id?: number
+          instance_count?: number
           is_accumulating?: boolean
           is_ignored?: boolean
           is_permanent?: boolean | null
@@ -1299,6 +1301,7 @@ export type Database = {
           deleted_at?: string | null
           dependency_stat?: Database["public"]["Enums"]["all_stats"] | null
           id?: number
+          instance_count?: number
           is_accumulating?: boolean
           is_ignored?: boolean
           is_permanent?: boolean | null

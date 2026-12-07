@@ -7,12 +7,15 @@
  * Formula semantics: `src/domain/public-description-args.ts`.
  *
  * `relic_tag_manifestation` stores `kind` + `base_formula` + `value_scalar`.
- * For `computed` rows `value_scalar` is the SKeyDB per-trigger multiplier with
- * the row's trigger count already folded in (e.g. `0.36` = 0.12 x 3 per turn);
- * `fixed` rows store the literal absolute value. This module resolves a
- * computed row into the concrete scalar the Path Carver engine consumes:
+ * For `computed` rows `value_scalar` is the SKeyDB **per-trigger** multiplier
+ * (e.g. `0.12` for a 3-trigger row); `fixed` rows store the literal absolute
+ * value. The row's max trigger count lives in `instance_count` and is multiplied
+ * into the resolved scalar by `buildRelicManifestations`, so a computed row
+ * resolves to `ceil(base * value_scalar) * instance_count` (a per-trigger ceil,
+ * then multiplied — matching the game's integer-per-trigger grant). This module
+ * resolves a computed row into the per-trigger scalar:
  *
- *   accountStageGrowth     -> ceil(stageGrow * posseMult * valueScalar)
+ *   accountStageGrowth     -> ceil(stageGrow * valueScalar)
  *   esotericResearchDepth  -> ceil(stageGrow * posseMult * valueScalar)
  *   occultResearchDepth    -> ceil(stageGrow * (accountDamagePower/100) * posseMult * valueScalar)
  *
@@ -130,10 +133,15 @@ export type ResolveRelicValueScalarInput = {
 };
 
 /**
- * Resolve one relic manifest row into an absolute scalar. `fixed` rows return
- * `value_scalar` unchanged; `computed` rows apply the account-level curve and
- * owned-posse research bonus, then ceil to a whole number. HSR doubles the
+ * Resolve one relic manifest row into its **per-trigger** scalar. `fixed` rows
+ * return `value_scalar` unchanged; `computed` rows apply the account-level curve
+ * and owned-posse research bonus, then ceil to a whole number. HSR doubles the
  * resolved `computed` value after the ceil; `fixed` rows are unaffected.
+ *
+ * The row's trigger count (`instance_count`) is **not** applied here —
+ * `buildRelicManifestations` multiplies the per-trigger scalar by it when it
+ * creates the engine manifestation, so the total is
+ * `resolveRelicValueScalar(...) * instanceCount`.
  */
 export function resolveRelicValueScalar(
   input: ResolveRelicValueScalarInput,

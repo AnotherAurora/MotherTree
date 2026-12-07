@@ -692,6 +692,7 @@ export function buildPublicRelicCatalog(
         tagName: tag?.tag_name ?? "Unknown",
         triggerCondition: row.trigger_condition,
         valueScalar: row.value_scalar,
+        instanceCount: row.instance_count ?? 1,
         kind: row.kind as RelicArgKind,
         baseFormula: row.base_formula as RelicBaseFormula | null,
         targetType: row.target_type,
