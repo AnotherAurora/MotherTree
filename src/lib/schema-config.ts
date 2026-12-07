@@ -401,6 +401,13 @@ export const TABLE_CONFIGS: TableConfig[] = [
         inlineEditable: true,
       },
       {
+        name: "instance_count",
+        label: "Instance Count",
+        type: "number",
+        defaultValue: 1,
+        inlineEditable: true,
+      },
+      {
         name: "target_type",
         label: "Target Type",
         type: "enum",

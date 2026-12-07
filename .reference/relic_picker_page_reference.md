@@ -88,17 +88,19 @@ Relic rows are injected by `buildRelicManifestations`, which sets `requiredRealm
 
 Source: `dansa/SKeyDB` commit `c8c05ed07db583ab1dbc9930080236a9799c9c20`, `src/data/public-v3/metadata/gameplay-math.json` (curve) and `src/domain/public-description-args.ts` (semantics). Vendored in `relic-research-curve.ts`.
 
-Let `L = clamp(accountLevel, 1, 100)`, `P = clamp(ownedPosseCount, 0, 66)`, `bonus = min(99, min(P, 33) * 1 + max(P - 33, 0) * 2)` (SKeyDB `archiveMark`), `posseMult = 1 + bonus / 100`, `vs = relic_tag_manifestation.value_scalar` (the SKeyDB multiplier with the row's trigger count already folded in).
+Let `L = clamp(accountLevel, 1, 100)`, `P = clamp(ownedPosseCount, 0, 66)`, `bonus = min(99, min(P, 33) * 1 + max(P - 33, 0) * 2)` (SKeyDB `archiveMark`), `posseMult = 1 + bonus / 100`, `vs = relic_tag_manifestation.value_scalar` (the SKeyDB **per-trigger** multiplier), `n = relic_tag_manifestation.instance_count` (the row's max trigger count).
 
-- `fixed` → `vs` (never doubled by HSR)
-- `accountStageGrowth` → `ceil(stageGrow[L] * vs)` (no posse bonus)
+- `fixed` → `vs` (never doubled by HSR; `n` is ignored)
+- `accountStageGrowth` → `ceil(stageGrow[L] * vs)`
 - `esotericResearchDepth` → `ceil(stageGrow[L] * posseMult * vs)`
 - `occultResearchDepth` → `ceil(stageGrow[L] * accountDamagePower[L]/100 * posseMult * vs)`
 - HSR → the resolved `computed` value **doubled after the ceil** (e.g. Crimson Brooch at L=81, P=50: `ceil(1074 x 1.67 x 0.14) = 252` → `504` with HSR).
 
+`buildRelicManifestations` folds the trigger count into the engine scalar (`valueScalar = ceil(base * vs) * n`, `Manifestation.instanceCount = 1`), so a computed row's total is `ceil(base * vs) * n` — the game grants an integer amount per trigger, then sums. It is **not** `ceil(base * vs * n)`: folding the count before the ceil loses up to `n - 1` points. The fold happens there rather than on `Manifestation.instanceCount` because the interaction pass seeds a modifier's value from the manifestation scalar alone; `instanceCount` only scales its final post-pass contribution, which would make a relic under-contribute whenever it amplifies another tag (e.g. `Support.STR Up` → `Attacker.Active Damage`).
+
 `posseMult` is 1.67 at P=50 (1% for the first 33 posses, 2% for each beyond) and caps at 1.99 from P=66. `accountDamagePower` changed for levels 61-100 (L50 stays 206); `stageGrow` is unchanged.
 
-Because `vs` already folds the row's max trigger count, multi-trigger relics resolve higher than their per-trigger research value. The research notes' `Resolved default` lines are **per trigger**; at L=50, P=50, no HSR: Arcana Archive 203, Arcana Relic 405, Blessed Blood 82, Deceased's Chrono 843, Neurotoxin 1349, Nettle Vest 675, Uncanny Salve 1012, Voyager's Parasol 164, Crimson Brooch 115, Highest Honor 246, Iron Lock 62. Folded per-turn examples at the same inputs: Arcana Archive 607 (0.12 x 3), Arcana Relic 1214 (0.24 x 3), Deceased's Chrono 2529 (0.5 x 3), Filigree Agate 215 (0.0175 x 15), Iron Lock 246 (0.075 x 4), Uncanny Salve 2023 (0.6 x 2), Voyager's Parasol 328 (0.2 x 2). The research notes `.reference/relic_astral_reign_research.md` list all origins.
+The research notes' `Resolved default` lines are **per trigger**. At L=50, P=50, no HSR: Arcana Archive 203 x3 = 609, Arcana Relic 405 x3 = 1215, Blessed Blood 82, Deceased's Chrono 843 x3 = 2529, Neurotoxin 1349, Nettle Vest 675, Uncanny Salve 1012 x2 = 2024, Voyager's Parasol 164 x2 = 328, Crimson Brooch 115, Highest Honor 246, Iron Lock 62 x4 = 248, Filigree Agate 15 x15 = 225, Silent Prelude 13 x15 = 195. At L=87, P=56 (base 2035.23): Filigree Agate `ceil(2035.23 * 0.0175) = 36` x15 = 540; Silent Prelude `ceil(2035.23 * 0.015) = 31` x15 = 465. The research notes `.reference/relic_astral_reign_research.md` list all origins.
 
 If you change the formula, update `relic-research-curve.ts` and the expected table in the smoke script together.
 
@@ -156,11 +158,11 @@ The Relic Impact panel is paired with a **Negligible** panel holding a `Ignore �
 
 ## 7. Extending
 
-- Add a relic: no code change needed; `is_damage` + `required_realm` drive eligibility. Ensure its `relic_tag_manifestation` rows resolve via the formula.
+- Add a relic: no code change needed; `is_damage` + `required_realm` drive eligibility. Ensure its `relic_tag_manifestation` rows resolve via the formula: `value_scalar` is the **per-trigger** multiplier and `instance_count` is the row's max trigger count (default 1).
 - New `base_formula`: extend `RelicBaseFormula` and `resolveRelicValueScalar`, then add a smoke case.
 - Ignore a negligible row: set `relic_tag_manifestation.is_ignored = true` (admin inline edit). It is dropped in `buildPublicRelicCatalog` (engine + tooltip). Relics made fully ignored stay listed at `+0.00%` and group with any other zero-effect relic.
 - Show a per-channel breakdown: `computeTotalDamage` already returns `byChannel`; the page currently shows only the total.
-- Relic card tooltip + SKeyDB link: `relicCardMeta` in `relic-picker.tsx` precomputes each card's multi-line `<resolved value> <formatSearchTagLabel(tag_name)>` text and a right-click deep link (`resolveSkeydbRelicUrl`). Percent rows (`tag.is_percent` or `dependency_stat = enemy_max_hp`) render `value×100%` via `formatTooltipValue`, mirroring `formatValueDisplay` on the Search page. It uses the engine's own `resolveRelicValueScalar` and is display-only — it never touches `computeReviewTagTotals` or the worker sweep. Regenerate `relic-skeydb-links.json` with `npm run generate:skeydb-assets` (also run by `npm run sync:skeydb-assets`) after bumping the SKeyDB pin or relic names.
+- Relic card tooltip + SKeyDB link: `relicCardMeta` in `relic-picker.tsx` precomputes each card's multi-line `<resolved value> <formatSearchTagLabel(tag_name)>` text (multi-trigger rows render `<per-trigger> × <instance_count> = <total>`) and a right-click deep link (`resolveSkeydbRelicUrl`). Percent rows (`tag.is_percent` or `dependency_stat = enemy_max_hp`) render `value×100%` via `formatTooltipValue`, mirroring `formatValueDisplay` on the Search page. It uses the engine's own `resolveRelicValueScalar` (per trigger) × `instance_count` and is display-only — it never touches `computeReviewTagTotals` or the worker sweep. Regenerate `relic-skeydb-links.json` with `npm run generate:skeydb-assets` (also run by `npm run sync:skeydb-assets`) after bumping the SKeyDB pin or relic names.
 - Persisting selections / sharing: keep it client-side unless a plan is amended.
 
 ---

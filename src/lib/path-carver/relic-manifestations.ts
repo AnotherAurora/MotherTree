@@ -20,6 +20,13 @@ export type RelicRtmRow = {
   tagName: string;
   triggerCondition: number | null;
   valueScalar: number | null;
+  /**
+   * Max trigger count for this row (`relic_tag_manifestation.instance_count`).
+   * Multiplied into the resolved per-trigger scalar by
+   * `buildRelicManifestations`; `Manifestation.instanceCount` stays 1. Defaults
+   * to 1.
+   */
+  instanceCount?: number;
   kind: RelicArgKind;
   baseFormula: RelicBaseFormula | null;
   targetType: TargetType | null;
@@ -56,6 +63,14 @@ export type RelicValueInputs = {
  * amplified by awakener/gear tags. `requiredRealmId` / `requiredRealmId2` carry
  * the relic-wide realm gate(s) onto every row so `isManifestationApplied`
  * filters as a unit.
+ *
+ * `instance_count` is folded into `valueScalar` here rather than carried on
+ * `Manifestation.instanceCount`. The interaction pass seeds a modifier's value
+ * from the manifestation scalar alone (`effectiveManifestationScalar`), so an
+ * `instanceCount > 1` would only scale the post-pass contribution and the relic
+ * would under-contribute whenever it amplifies another tag. Folding restores the
+ * total the engine saw before the per-trigger split while keeping the
+ * integer-per-trigger ceil.
  */
 export function buildRelicManifestations(
   entry: RelicCatalogEntry,
@@ -63,6 +78,15 @@ export function buildRelicManifestations(
 ): Manifestation[] {
   const rows: Manifestation[] = [];
   for (const row of entry.manifestations) {
+    const perTrigger = resolveRelicValueScalar({
+      kind: row.kind,
+      baseFormula: row.baseFormula,
+      valueScalar: row.valueScalar,
+      accountLevel: inputs.accountLevel,
+      ownedPosseCount: inputs.ownedPosseCount,
+      hsr: inputs.hsr,
+    });
+    const instanceCount = row.instanceCount ?? 1;
     rows.push({
       id: row.id,
       sourceKind: "relic",
@@ -72,15 +96,9 @@ export function buildRelicManifestations(
       tagId: row.tagId,
       tagName: row.tagName,
       triggerCondition: row.triggerCondition,
-      valueScalar: resolveRelicValueScalar({
-        kind: row.kind,
-        baseFormula: row.baseFormula,
-        valueScalar: row.valueScalar,
-        accountLevel: inputs.accountLevel,
-        ownedPosseCount: inputs.ownedPosseCount,
-        hsr: inputs.hsr,
-      }),
+      valueScalar: perTrigger * instanceCount,
       ...DEFAULT_COPY_INSTANCE_FIELDS,
+      instanceCount: 1,
       dependencyStat: row.dependencyStat,
       sourceType: null,
       targetType: row.targetType,

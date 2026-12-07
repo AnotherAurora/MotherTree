@@ -402,10 +402,13 @@ export function RelicPicker({
     const inputs = { accountLevel, ownedPosseCount, hsr };
     for (const entry of relicCatalog) {
       const tooltip = resolveRelicTooltipRows(entry, inputs)
-        .map(
-          (row) =>
-            `${formatTooltipValue(row.value, row.isPercent)} ${formatSearchTagLabel(row.tagName)}`,
-        )
+        .map((row) => {
+          const label = formatSearchTagLabel(row.tagName);
+          if (row.instanceCount > 1) {
+            return `${formatTooltipValue(row.perTrigger, row.isPercent)} × ${row.instanceCount} = ${formatTooltipValue(row.value, row.isPercent)} ${label}`;
+          }
+          return `${formatTooltipValue(row.value, row.isPercent)} ${label}`;
+        })
         .join("\n");
       map.set(entry.relicId, {
         tooltip,

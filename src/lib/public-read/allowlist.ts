@@ -151,6 +151,7 @@ export const PUBLIC_TABLE_COLUMNS = {
     "tag_id",
     "trigger_condition",
     "value_scalar",
+    "instance_count",
     "target_type",
     "kind",
     "base_formula",
