@@ -145,6 +145,8 @@ export const PUBLIC_TABLE_COLUMNS = {
     "required_realm",
   ],
   relic: ["id", "name", "tier", "required_realm1", "required_realm2", "is_damage"],
+  // Silver-tier coordination: add `tier` here (and in the relic catalog
+  // loader projection) when relic_tag_manifestation.tier lands.
   relic_tag_manifestation: [
     "id",
     "relic_id",
@@ -213,8 +215,18 @@ export const PUBLIC_TABLE_COLUMNS = {
   [K in PublicReadTable]: readonly (keyof PublicRow<K> & string)[];
 };
 
+export type PublicColumn<T extends PublicReadTable> =
+  (typeof PUBLIC_TABLE_COLUMNS)[T][number];
+
 export function isPublicReadTable(value: string): value is PublicReadTable {
   return (PUBLIC_READ_TABLES as readonly string[]).includes(value);
+}
+
+export function isPublicColumn<T extends PublicReadTable>(
+  table: T,
+  column: string,
+): column is PublicColumn<T> {
+  return (PUBLIC_TABLE_COLUMNS[table] as readonly string[]).includes(column);
 }
 
 export function publicSelectClause(table: PublicReadTable): string {

@@ -5,6 +5,7 @@
  * by the public read allowlist and expects the raw `PublicRow` arrays to be
  * fetched via `fetchAllPublicTable`.
  */
+import { AWAKENER_ENLIGHTENMENT_OPTIONS } from "@/lib/enlightenment-options";
 import { indexCopyProviderMembersByGroupId } from "@/lib/path-carver/copy-instances";
 import { REQUIRED_BASE_STAT_TAG_IDS } from "@/lib/path-carver/awakener-base-stats";
 import type {
@@ -81,6 +82,105 @@ export type PublicTeamSelection = {
   slots: SlotState[];
   posseId: number | null;
 };
+
+const MAX_PUBLIC_TEAM_SLOTS = 4;
+const MAX_PUBLIC_AWAKENER_ENLIGHTENMENT = Math.max(
+  ...AWAKENER_ENLIGHTENMENT_OPTIONS.map((option) => option.value),
+);
+
+function validateNullablePositiveInteger(
+  value: unknown,
+  field: string,
+): number | null {
+  if (value === null) return null;
+  if (
+    typeof value !== "number" ||
+    !Number.isFinite(value) ||
+    !Number.isInteger(value) ||
+    value <= 0
+  ) {
+    throw new Error(`Invalid ${field}: expected null or a positive integer.`);
+  }
+  return value;
+}
+
+/**
+ * Strictly validate a server-action team selection before any Supabase read.
+ * Caps slots at 4 and rejects non-integer/out-of-range ids so crafted action
+ * bodies cannot allocate unbounded manifestation work.
+ */
+export function validatePublicTeamSelection(
+  input: unknown,
+): PublicTeamSelection {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) {
+    throw new Error("Invalid team selection.");
+  }
+  const raw = input as Record<string, unknown>;
+  if (!Array.isArray(raw.slots)) {
+    throw new Error("Invalid team selection: slots must be an array.");
+  }
+  if (raw.slots.length > MAX_PUBLIC_TEAM_SLOTS) {
+    throw new Error(
+      `Invalid team selection: at most ${MAX_PUBLIC_TEAM_SLOTS} slots are allowed.`,
+    );
+  }
+
+  const slots: SlotState[] = raw.slots.map((entry, index) => {
+    if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
+      throw new Error(`Invalid slot at index ${index}.`);
+    }
+    const slot = entry as Record<string, unknown>;
+    const awakenerId = validateNullablePositiveInteger(
+      slot.awakenerId,
+      `slots[${index}].awakenerId`,
+    );
+    const wheel1Id = validateNullablePositiveInteger(
+      slot.wheel1Id,
+      `slots[${index}].wheel1Id`,
+    );
+    const wheel2Id = validateNullablePositiveInteger(
+      slot.wheel2Id,
+      `slots[${index}].wheel2Id`,
+    );
+    const covenantId = validateNullablePositiveInteger(
+      slot.covenantId,
+      `slots[${index}].covenantId`,
+    );
+    const covenantStatSetId = validateNullablePositiveInteger(
+      slot.covenantStatSetId,
+      `slots[${index}].covenantStatSetId`,
+    );
+
+    let awakenerEnlightenment: number | undefined;
+    if (slot.awakenerEnlightenment !== undefined) {
+      const rawEnlightenment = slot.awakenerEnlightenment;
+      if (
+        typeof rawEnlightenment !== "number" ||
+        !Number.isFinite(rawEnlightenment)
+      ) {
+        throw new Error(
+          `Invalid slots[${index}].awakenerEnlightenment: expected a finite number.`,
+        );
+      }
+      awakenerEnlightenment = Math.min(
+        MAX_PUBLIC_AWAKENER_ENLIGHTENMENT,
+        Math.max(0, Math.floor(rawEnlightenment)),
+      );
+    }
+
+    return {
+      awakenerId,
+      wheel1Id,
+      wheel2Id,
+      covenantId,
+      covenantStatSetId,
+      ...(awakenerEnlightenment !== undefined ? { awakenerEnlightenment } : {}),
+    };
+  });
+
+  const posseId = validateNullablePositiveInteger(raw.posseId, "posseId");
+  return { slots, posseId };
+}
 
 function toTag(row: PublicRow<"tag">): Tag {
   return {
@@ -627,7 +727,10 @@ export function buildPublicAwakenerOptions(input: {
 
 /** Awakener ids with at least one verified ATM row (via anon read). */
 export function buildSupportedAwakenerIds(
-  manifestations: readonly PublicRow<"awakener_tag_manifestation">[],
+  manifestations: readonly Pick<
+    PublicRow<"awakener_tag_manifestation">,
+    "awakener_id" | "verified"
+  >[],
 ): Set<number> {
   const ids = new Set<number>();
   for (const row of manifestations) {
@@ -667,9 +770,33 @@ export function buildPublicGearOptions(input: {
   return { posse, wheel, covenant, covenantStatSet };
 }
 
+/** Minimal relic/tag rows needed to build the public relic catalog. */
+export type PublicRelicCatalogSource = {
+  relics: readonly Pick<
+    PublicRow<"relic">,
+    "id" | "name" | "tier" | "required_realm1" | "required_realm2" | "is_damage"
+  >[];
+  relicManifestations: readonly Pick<
+    PublicRow<"relic_tag_manifestation">,
+    | "id"
+    | "relic_id"
+    | "tag_id"
+    | "trigger_condition"
+    | "value_scalar"
+    | "instance_count"
+    | "kind"
+    | "base_formula"
+    | "target_type"
+    | "dependency_stat"
+    | "is_accumulating"
+    | "is_ignored"
+  >[];
+  tags: readonly Pick<PublicRow<"tag">, "id" | "tag_name" | "is_percent">[];
+};
+
 /** Full relic catalog (damage + realm metadata + rows) for ranking. */
 export function buildPublicRelicCatalog(
-  catalog: PublicTeamCatalog,
+  catalog: PublicRelicCatalogSource,
 ): RelicCatalogEntry[] {
   const entries = catalog.relics.map((row) => ({
     relicId: row.id,

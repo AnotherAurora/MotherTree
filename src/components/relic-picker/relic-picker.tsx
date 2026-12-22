@@ -20,6 +20,7 @@ import { resolveSkeydbAssetUrl } from "@/lib/assets/resolve-asset-url";
 import { resolveSkeydbRelicUrl } from "@/lib/assets/skeydb-relic-link";
 import {
   importTeamCodePublic,
+  loadPublicRelicCatalog,
   loadPublicRelicPickerTeamData,
 } from "@/lib/actions/public-relic-picker";
 import {
@@ -249,6 +250,8 @@ export function RelicPicker({
   const [relicCatalog, setRelicCatalog] = useState<RelicCatalogEntry[] | null>(
     null,
   );
+  const [catalogError, setCatalogError] = useState<string | null>(null);
+  const [catalogRequestVersion, setCatalogRequestVersion] = useState(0);
   const [teamLoading, setTeamLoading] = useState(false);
   const [teamError, setTeamError] = useState<string | null>(null);
 
@@ -356,6 +359,40 @@ export function RelicPicker({
   // Only expose team data while the team has at least one awakener.
   const activeTeamData = hasAwakener ? teamData : null;
 
+  // Load the relic catalog once per mount, independently of team edits.
+  useEffect(() => {
+    let cancelled = false;
+    setCatalogError(null);
+
+    void (async () => {
+      try {
+        const result = await loadPublicRelicCatalog();
+        if (cancelled) return;
+        if (!result.success) {
+          setCatalogError(result.error);
+          return;
+        }
+        setRelicCatalog(result.data);
+      } catch (error) {
+        if (cancelled) return;
+        setCatalogError(
+          error instanceof Error
+            ? error.message
+            : "Failed to load relic catalog",
+        );
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [catalogRequestVersion]);
+
+  const retryRelicCatalog = useCallback(() => {
+    setCatalogError(null);
+    setCatalogRequestVersion((version) => version + 1);
+  }, []);
+
   useEffect(() => {
     if (!hasAwakener) return;
 
@@ -373,7 +410,6 @@ export function RelicPicker({
         return;
       }
       setTeamData(result.data.teamData);
-      setRelicCatalog(result.data.relicCatalog);
     }, 400);
 
     return () => {
@@ -652,9 +688,26 @@ Total Burst Damage Approximation
             Select at least one Awakener to compare relics.
           </p>
         ) : !relicCatalog ? (
-          <p className="mt-3 text-sm text-[var(--mt-ink-muted)]">
-            Loading relic catalog...
-          </p>
+          catalogError ? (
+            <div className="mt-3 space-y-2 text-sm">
+              <p role="alert" className="text-red-600">
+                Could not load relic catalog: {catalogError}
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={retryRelicCatalog}
+                className="border-[var(--mt-border)] bg-[rgb(255_245_235_/_0.55)] text-[var(--mt-ink)] hover:bg-[rgb(255_245_235_/_0.9)] focus-visible:ring-[var(--mt-ember)]"
+              >
+                Retry
+              </Button>
+            </div>
+          ) : (
+            <p className="mt-3 text-sm text-[var(--mt-ink-muted)]">
+              Loading relic catalog...
+            </p>
+          )
         ) : !hasDamageDealer ? (
           <p className="mt-3 text-sm text-[var(--mt-ink-muted)]">
             Select a Damage Dealer to compare relic impact.

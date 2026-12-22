@@ -2,17 +2,21 @@
 
 import { headers } from "next/headers";
 import type { ActionResult } from "@/lib/actions/crud";
-import { fetchAllPublicTable } from "@/lib/public-read/fetch";
-import type { PublicReadTable, PublicRow } from "@/lib/public-read/allowlist";
 import { checkPublicRateLimit } from "@/lib/public-read/rate-limit";
 import {
-  buildPublicRelicCatalog,
-  buildPublicTeamData,
-  type PublicTeamCatalog,
+  validatePublicTeamSelection,
   type PublicTeamSelection,
 } from "@/lib/public/relic-picker-data";
+import {
+  loadPublicRelicCatalogData,
+  loadPublicRelicPickerTeamDataForSelection,
+  loadPublicTeamImportNameMaps,
+} from "@/lib/public/relic-picker-loader";
 import type { RelicCatalogEntry } from "@/lib/path-carver/relic-manifestations";
-import { buildMotherTreeNameMaps, importIngameTeamFromCode } from "@/lib/team-import";
+import {
+  importIngameTeamFromCode,
+  normalizeIngameCode,
+} from "@/lib/team-import";
 import type { ImportTeamResult } from "@/lib/team-import";
 import type { TeamData } from "@/lib/team-data/types";
 
@@ -43,103 +47,26 @@ async function guardRateLimit(): Promise<void> {
   }
 }
 
-async function loadTable<T extends PublicReadTable>(
-  table: T,
-): Promise<PublicRow<T>[]> {
-  const result = await fetchAllPublicTable(table);
-  if (!result.success) {
-    throw new Error(`Failed to load ${table}: ${result.error}`);
-  }
-  return result.data;
-}
-
-/**
- * Fetch every allowlisted catalog table via anon reads (in-process cached) and
- * assemble the shapes the Relic Picker needs. Shared by the team-data and import
- * actions.
- */
-async function loadPublicCatalog(): Promise<PublicTeamCatalog> {
-  const [
-    awakeners,
-    awakenersManifestations,
-    awakenersLocalInteractions,
-    wheels,
-    wheelManifestations,
-    covenants,
-    covenantManifestations,
-    covenantStatSets,
-    posses,
-    posseManifestations,
-    realms,
-    realmManifestations,
-    tags,
-    defaultInteractions,
-    copyProviderMembers,
-    relics,
-    relicManifestations,
-  ] = await Promise.all([
-    loadTable("awakener"),
-    loadTable("awakener_tag_manifestation"),
-    loadTable("awakener_local_manifestation_interaction"),
-    loadTable("wheel"),
-    loadTable("wheel_tag_manifestation"),
-    loadTable("covenant"),
-    loadTable("covenant_tag_manifestation"),
-    loadTable("covenant_stat_set"),
-    loadTable("posse"),
-    loadTable("posse_tag_manifestation"),
-    loadTable("realm"),
-    loadTable("realm_tag_manifestation"),
-    loadTable("tag"),
-    loadTable("tag_default_interaction"),
-    loadTable("copy_provider_group_member"),
-    loadTable("relic"),
-    loadTable("relic_tag_manifestation"),
-  ]);
-
-  return {
-    awakeners,
-    awakenersManifestations,
-    awakenersLocalInteractions,
-    wheels,
-    wheelManifestations,
-    covenants,
-    covenantManifestations,
-    covenantStatSets,
-    posses,
-    posseManifestations,
-    realms,
-    realmManifestations,
-    tags,
-    defaultInteractions,
-    copyProviderMembers,
-    relics,
-    relicManifestations,
-  };
-}
-
 export type RelicPickerTeamBundle = {
   teamData: TeamData;
-  relicCatalog: RelicCatalogEntry[];
 };
 
 /**
  * Public team-data loader. The returned `TeamData` excludes relics; the client
- * injects candidate relics and runs the Path Carver totals locally.
+ * injects candidate relics and runs the Path Carver totals locally. Only rows
+ * for the selected awakeners/gear are read from Supabase.
  */
 export async function loadPublicRelicPickerTeamData(
   selection: PublicTeamSelection,
 ): Promise<ActionResult<RelicPickerTeamBundle>> {
   try {
+    // Validate before rate-limit headers or any Supabase read.
+    const validatedSelection = validatePublicTeamSelection(selection);
     await guardRateLimit();
-    const catalog = await loadPublicCatalog();
-    return {
-      success: true,
-      data: {
-        teamData: buildPublicTeamData(selection, catalog),
-        relicCatalog: buildPublicRelicCatalog(catalog),
-      },
-    };
+    const teamData = await loadPublicRelicPickerTeamDataForSelection(
+      validatedSelection,
+    );
+    return { success: true, data: { teamData } };
   } catch (error) {
     return {
       success: false,
@@ -151,31 +78,38 @@ export async function loadPublicRelicPickerTeamData(
   }
 }
 
+/**
+ * Live relic catalog loader (relic + manifestation + referenced tags only).
+ * Called once per page mount; team edits do not resend the catalog.
+ */
+export async function loadPublicRelicCatalog(): Promise<
+  ActionResult<RelicCatalogEntry[]>
+> {
+  try {
+    await guardRateLimit();
+    const relicCatalog = await loadPublicRelicCatalogData();
+    return { success: true, data: relicCatalog };
+  } catch (error) {
+    return {
+      success: false,
+      error:
+        error instanceof Error
+          ? error.message
+          : "Failed to load relic catalog",
+    };
+  }
+}
+
 /** Public in-game team import (no admin runtime required). */
 export async function importTeamCodePublic(
   code: string,
 ): Promise<ActionResult<ImportTeamResult>> {
   try {
+    // Reject invalid/oversized codes before any Supabase or bundled-catalog work.
+    const normalizedCode = normalizeIngameCode(code);
     await guardRateLimit();
-    const catalog = await loadPublicCatalog();
-    const gearOptions = {
-      posse: catalog.posses.map((p) => ({ value: p.id, label: p.name ?? `#${p.id}` })),
-      wheel: catalog.wheels.map((w) => ({ value: w.id, label: w.name ?? `#${w.id}` })),
-      covenant: catalog.covenants.map((c) => ({
-        value: c.id,
-        label: c.name ?? `#${c.id}`,
-      })),
-    };
-    const nameMaps = buildMotherTreeNameMaps({
-      awakeners: catalog.awakeners.map((a) => ({
-        value: a.id,
-        label: a.name ?? `#${a.id}`,
-      })),
-      wheels: gearOptions.wheel,
-      covenants: gearOptions.covenant,
-      posses: gearOptions.posse,
-    });
-    const result = await importIngameTeamFromCode(code, nameMaps);
+    const nameMaps = await loadPublicTeamImportNameMaps();
+    const result = await importIngameTeamFromCode(normalizedCode, nameMaps);
     return { success: true, data: result };
   } catch (error) {
     return {

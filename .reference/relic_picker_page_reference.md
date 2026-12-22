@@ -23,7 +23,7 @@ Inputs:
 
 Eligibility: `relic.is_damage = true` AND (`relic.required_realm` is null OR the realm is present in the team's resolved realms after replacement). Selecting is unlimited and non-repeating.
 
-Unsupported awakeners: an awakener with no `awakener_tag_manifestation` rows where `verified = true`. The page fetches the ATM table (anon; `verified` is in the public allowlist) and flags those awakeners as `muted` + a **Not supported** pill in the slot dropdown (still selectable), shows a **Not supported** badge on their card, and renders an amber warning banner when the team contains one. Detection is informational only: `buildSupportedAwakenerIds` feeds `buildPublicAwakenerOptions`; a failed/truncated ATM read passes `null` (nothing greyed); and `buildPublicTeamData` also filters ATMs to `verified = true` for parity with the admin loader.
+Unsupported awakeners: an awakener with no `awakener_tag_manifestation` rows where `verified = true`. The page fetches a lightweight projection of the ATM table (`awakener_id, verified`, filtered to `verified = true` via the allowlisted public-read query helper) and flags those awakeners as `muted` + a **Not supported** pill in the slot dropdown (still selectable), shows a **Not supported** badge on their card, and renders an amber warning banner when the team contains one. Detection is informational only: `buildSupportedAwakenerIds` feeds `buildPublicAwakenerOptions`; a failed/truncated ATM read passes `null` (nothing greyed); and `buildPublicTeamData` also filters ATMs to `verified = true` for parity with the admin loader.
 
 ---
 
@@ -34,6 +34,7 @@ Unsupported awakeners: an awakener with no `awakener_tag_manifestation` rows whe
 | Page (server, loads options) | `src/app/(public)/relic-picker/page.tsx` |
 | Client tool | `src/components/relic-picker/relic-picker.tsx` |
 | Public server actions | `src/lib/actions/public-relic-picker.ts` |
+| Selection-scoped/catalog/name-map public loaders | `src/lib/public/relic-picker-loader.ts` |
 | Allowlisted → `TeamData` builder + option builders + relic catalog | `src/lib/public/relic-picker-data.ts` |
 | Relic computed-arg formula + account curve | `src/lib/path-carver/relic-research-curve.ts` |
 | Relic `Manifestation` injector + effect signature/grouping | `src/lib/path-carver/relic-manifestations.ts` |
@@ -43,7 +44,7 @@ Unsupported awakeners: an awakener with no `awakener_tag_manifestation` rows whe
 | Relic → SKeyDB deep link | `src/lib/assets/skeydb-relic-link.ts` + generated `src/lib/assets/maps/relic-skeydb-links.json` (by `scripts/generate-skeydb-asset-maps.ts`) |
 | Damage-relevance closure (gated) | `src/lib/path-carver/damage-relevance.ts` |
 | `tag.is_damage_relevant` generator | `scripts/sync-tag-damage-relevance.ts` (`npm run sync:damage-relevance`) |
-| Smoke checks | `scripts/smoke-relic-formula.ts`, `scripts/smoke-damage-relevance.ts`, `scripts/smoke-damage-relevance-real.ts`, `scripts/smoke-relic-ranking-shards.ts` |
+| Smoke checks | `scripts/smoke-relic-formula.ts`, `scripts/smoke-damage-relevance.ts`, `scripts/smoke-damage-relevance-real.ts`, `scripts/smoke-relic-ranking-shards.ts`, `scripts/smoke-relic-picker-data.ts` |
 
 ---
 
@@ -51,10 +52,12 @@ Unsupported awakeners: an awakener with no `awakener_tag_manifestation` rows whe
 
 A truly public page cannot use `loadTeamData` / `getSimulatorGearOptions` (admin-gated, `createAdminClient`). Instead:
 
-- `loadPublicCatalog()` in `src/lib/actions/public-relic-picker.ts` fetches the allowlisted tables with `fetchAllPublicTable` (anon + RLS, in-process 5-min cache) and assembles a `PublicTeamCatalog`.
+- `loadPublicRelicPickerTeamData(selection)` validates the selection (max 4 slots, positive integer ids) before any read, then `loadPublicTeamCatalogForSelection` in `src/lib/public/relic-picker-loader.ts` uses selection-scoped reads via `fetchPublicTableQuery` (anon + RLS; projection/filters/pagination) plus the cached shared small tables (realm/RTM/tag/default interactions/copy groups/local interactions) to assemble only the needed `PublicTeamCatalog` subset. It returns `{ teamData }` (no relics, no relic catalog).
+- `loadPublicRelicCatalog()` is a separate action that reads only `relic`, `relic_tag_manifestation`, and referenced `tag` rows live from Supabase (fresh per page mount) and returns `RelicCatalogEntry[]`. Team edits do not resend the catalog; the client retries on catalog load error.
+- `importTeamCodePublic(code)` validates code wrappers/length before any read, loads live id→name maps for only `awakener`/`wheel`/`covenant`/`posse`, and decodes with the bundled trimmed SKeyDB lineup catalogs generated at `SKEYDB_COMMIT` (`src/lib/team-import/generated/skeydb-lineup-catalogs.json`; no request-time GitHub fetch).
 - `buildPublicTeamData(selection, catalog)` maps those rows to the engine's `TeamData` (mirrors `src/lib/team-data/load-team-data.ts`, and `src/lib/public/solo-awakener-totals.ts` for the mapping style). Base team data never contains relics. `TeamData`/`Manifestation` field semantics are in `.reference/simulator_calculation_pipeline_reference.md` §2.
 - `buildPublicAwakenerOptions` / `buildPublicGearOptions` produce the exact shapes `BuildStep`/`AwakenerSlotRow` expect.
-- The action returns `{ teamData, relicCatalog }`; the client injects relics and runs the math locally (no per-pick server calls, no rate-limit pressure).
+- The client injects relics and runs the math locally (no per-pick server calls, no rate-limit pressure).
 
 Security: only tables/columns in `src/lib/public-read/allowlist.ts` are read. `covenant_stat_set` was added there (and granted to anon via a migration) because covenant sub-stat sets contribute base stats. Do not read arbitrary columns; expand the allowlist + RLS deliberately.
 

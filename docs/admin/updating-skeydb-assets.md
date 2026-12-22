@@ -29,13 +29,14 @@ npm run sync:skeydb-assets
 3. Commit and deploy:
    - `src/lib/assets/skeydb-base.ts` (`SKEYDB_COMMIT`)
    - `src/lib/assets/maps/wheel-by-name.json`, `covenant-by-name.json`, `posse-by-name.json`, `relic-by-name.json`
+   - `src/lib/team-import/generated/skeydb-lineup-catalogs.json` (bundled trimmed lineup tokens/names for in-game team import)
    - `sample-data/skeydb-asset-names/*`
 
 ## What `sync:skeydb-assets` does
 
 1. **Slim dump** — `npm run db:dump-skeydb-assets` writes alive `name` values for wheel / covenant / posse / relic to `sample-data/skeydb-asset-names/`
 2. **Bump pin** — sets `SKEYDB_COMMIT` to the latest `main` tip of SKeyDB (unless you pass a SHA)
-3. **Regenerate maps** — `npm run generate:skeydb-assets` joins those names to the SKeyDB `wheels` / `covenants` / `posses` / `relics` catalogs at the pin
+3. **Regenerate maps** — `npm run generate:skeydb-assets` joins those names to the SKeyDB `wheels` / `covenants` / `posses` / `relics` catalogs at the pin, and writes the trimmed `src/lib/team-import/generated/skeydb-lineup-catalogs.json` used by public team import without request-time GitHub fetch
 
 Pin a specific commit:
 
