@@ -1429,7 +1429,10 @@ console.log("\nIntegration — Relic Set points, thresholds, gating, ranking, gr
     isDamage: false,
   };
   const nonDamageCatalog = makeCatalog(
-    [emptyGoldFamily(21, "Non Damage Relic", 3)],
+    [
+      emptyGoldFamily(21, "Non Damage Relic", 3),
+      emptyGoldFamily(22, "Non Damage Relic B", 3),
+    ],
     [nonDamageSet],
   );
   const nonDamageHoldings: RelicHolding[] = [
@@ -1451,6 +1454,17 @@ console.log("\nIntegration — Relic Set points, thresholds, gating, ranking, gr
       inputs,
     ).length === 0,
     "is_damage=false excludes set effect rows",
+  );
+  const nonDamageUnlockThree = computeRelicSetCandidateHints({
+    catalog: nonDamageCatalog,
+    applyContext,
+    holdings: nonDamageHoldings,
+    candidate: { relicId: 22, tier: "Silver" },
+  });
+  assert(
+    nonDamageUnlockThree.length === 1 &&
+      nonDamageUnlockThree[0]?.text === "Unlocks Non Damage Set 3-set",
+    "is_damage=false set still emits threshold hints when realm is available",
   );
 
   // Non-damage relics are support/set-point-only: their own rows never enter
