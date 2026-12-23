@@ -557,7 +557,10 @@ export function computeRelicSetCandidateHints(args: {
   );
   const hints: RelicSetCandidateHint[] = [];
   for (const set of catalog.sets) {
-    if (!isRelicSetEffectEnabled(set, applyContext)) continue;
+    // Hints reflect in-game set breakpoints (including support sets whose
+    // effects are excluded from the damage calculation), so only the realm
+    // gate hides them.
+    if (!relicSetRealmGateMet(set, applyContext)) continue;
     const beforeValue = before.get(set.setId) ?? 0;
     const afterValue = after.get(set.setId) ?? 0;
     if (afterValue <= beforeValue) continue;
