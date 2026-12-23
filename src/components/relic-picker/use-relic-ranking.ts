@@ -6,6 +6,7 @@ import {
   buildRelicCandidate,
   compareRelicRankingRows,
   computeEligibleRelicCandidates,
+  computeRelicCandidateStructure,
   computeRelicRanking,
   createRelicRankingContext,
   relicValueInputsKey,
@@ -118,12 +119,21 @@ export type RelicRankingProgress = {
 
 export type { RelicNegligibleRow };
 
+/** Ranking surface to render: totals/percentages may be frozen in manual mode. */
+export type RelicRankingDisplay = {
+  eligible: RelicCandidate[];
+  baselineTotal: number | null;
+  ranked: RelicRankingRow[];
+};
+
 export type RelicRankingState = {
-  ranking: RelicRankingResult | null;
+  ranking: RelicRankingDisplay | null;
   /** True while a ranking for the current team/holdings is in flight. */
   computing: boolean;
   /** True when the displayed ranking predates the current team/holdings. */
   stale: boolean;
+  /** True when the current team/holdings/inputs match a settled result. */
+  upToDate: boolean;
   /** Recompute the ranking for the current team/holdings on demand. */
   recalculate: () => void;
   /** Eligible candidates evaluated so far in the in-flight sweep. */
@@ -207,7 +217,9 @@ function negligibleRowKey(row: RelicNegligibleRow): string {
  * results are never rendered, so the loading overlay stays up for the entire
  * run. Falls back to a synchronous main-thread run when Web Workers are
  * unavailable. Honors manual mode: with `autoUpdate` off, only
- * `recalculate()` starts a sweep.
+ * `recalculate()` starts a sweep; the selectable candidate list still follows
+ * the current team/holdings via `computeRelicCandidateStructure`, with
+ * percentages blanked and the baseline frozen until the sweep settles.
  */
 export function useRelicRanking({
   teamData,
@@ -773,11 +785,59 @@ export function useRelicRanking({
     requestSweep,
   ]);
 
+  // Manual mode: rebuild the selectable candidate list from the current
+  // holdings/team without running the engine. Values stay frozen until
+  // Calculate (and percentages are blanked while the result is stale).
+  const manualStructure = useMemo(() => {
+    if (autoUpdate || currentContext == null) return null;
+    return computeRelicCandidateStructure({
+      teamData: currentContext.teamData,
+      damageDealerAwakenerIds: currentContext.damageDealerAwakenerIds,
+      relicCatalog: currentContext.relicCatalog,
+      holdings: canonicalHoldings,
+      inputs: { accountLevel, ownedPosseCount, hsr },
+    });
+  }, [
+    autoUpdate,
+    currentContext,
+    canonicalHoldings,
+    accountLevel,
+    ownedPosseCount,
+    hsr,
+  ]);
+
   const isCurrent =
     outcome != null &&
     currentContext != null &&
     contextMatches(outcome.context, currentContext) &&
     (outcome.result != null || outcome.error != null);
+
+  const manualDisplay = useMemo<RelicRankingDisplay | null>(() => {
+    if (autoUpdate || currentContext == null) return null;
+    if (isCurrent && outcome?.result != null) return outcome.result;
+    if (manualStructure == null) return null;
+    const ranked: RelicRankingRow[] = manualStructure.eligible.map(
+      (candidate) => ({
+        entry: candidate.entry,
+        tier: candidate.tier,
+        replacedTier: candidate.replacedTier,
+        candidateKey: candidate.candidateKey,
+        total: 0,
+        percentIncrease: null,
+        groupSize: manualStructure.groups.sizeOf.get(candidate.candidateKey),
+        representativeKey:
+          manualStructure.groups.representativeOf.get(candidate.candidateKey) ??
+          candidate.candidateKey,
+      }),
+    );
+    ranked.sort(compareRelicRankingRows);
+    return {
+      eligible: manualStructure.eligible,
+      baselineTotal: outcome?.result?.baselineTotal ?? null,
+      ranked,
+    };
+  }, [autoUpdate, currentContext, isCurrent, outcome, manualStructure]);
+
   const noDamageDealer = damageDealerAwakenerIds.length === 0;
   const computing =
     !noDamageDealer &&
@@ -785,11 +845,13 @@ export function useRelicRanking({
   const stale =
     !autoUpdate && currentContext != null && outcome != null && !isCurrent;
   // Results are only ever an outcome (a fully settled sweep); partial chunk
-  // snapshots are never surfaced.
-  const ranking =
-    outcome?.result != null && (isCurrent || !autoUpdate)
+  // snapshots are never surfaced. In manual mode the live candidate structure
+  // is shown even before the first sweep, with null values until Calculate.
+  const ranking = autoUpdate
+    ? outcome?.result != null && isCurrent
       ? outcome.result
-      : null;
+      : null
+    : manualDisplay;
   const error =
     outcome?.error != null && (isCurrent || !autoUpdate) ? outcome.error : null;
 
@@ -808,6 +870,7 @@ export function useRelicRanking({
     ranking: rankingWithoutNegligible,
     computing,
     stale,
+    upToDate: isCurrent,
     recalculate,
     progress: computing ? progress : null,
     error,

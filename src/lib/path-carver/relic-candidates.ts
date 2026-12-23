@@ -26,6 +26,7 @@ import {
   getRelicTierVariant,
   groupRelicCandidatesByEffect,
   type RelicCatalogEntry,
+  type RelicEffectGroups,
   type RelicValueInputs,
 } from "@/lib/path-carver/relic-manifestations";
 import { computeTotalDamage } from "@/lib/path-carver/total-damage";
@@ -370,6 +371,52 @@ function prepareRelicSweep(args: {
     filteredTeamData,
     relevantManifestationsForHoldings,
     outputsKey: relicValueInputsKey(inputs),
+  };
+}
+
+export type RelicCandidateStructure = {
+  eligible: RelicCandidate[];
+  groups: RelicEffectGroups;
+};
+
+/**
+ * Candidate eligibility + effect grouping for a holdings state, without running
+ * the engine. Used by manual mode to update the selectable relic list while
+ * values stay frozen until Calculate.
+ */
+export function computeRelicCandidateStructure(args: {
+  teamData: TeamData;
+  damageDealerAwakenerIds: readonly number[];
+  relicCatalog: readonly RelicCatalogEntry[];
+  holdings: readonly RelicHolding[];
+  inputs: RelicValueInputs;
+}): RelicCandidateStructure {
+  const normalizedHoldings = sortRelicHoldings(args.holdings);
+  const { applyContext } = createRelicRankingContext(
+    args.teamData,
+    args.damageDealerAwakenerIds,
+  );
+  let eligible = computeEligibleRelicCandidates(
+    applyContext,
+    args.relicCatalog,
+    normalizedHoldings,
+  );
+  if (DAMAGE_RELEVANCE_FILTER_ENABLED) {
+    const sweep = prepareRelicSweep({
+      teamData: args.teamData,
+      relicCatalog: args.relicCatalog,
+      eligibleCandidates: eligible.map(candidateRefOf),
+      holdings: normalizedHoldings,
+      inputs: args.inputs,
+    });
+    const relevant = new Set(sweep.eligible.map(relicCandidateKey));
+    eligible = eligible.filter((candidate) =>
+      relevant.has(candidate.candidateKey),
+    );
+  }
+  return {
+    eligible,
+    groups: groupRelicCandidatesByEffect(eligible, args.inputs),
   };
 }
 

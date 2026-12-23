@@ -139,7 +139,9 @@ The engine is **not** cheap per relic: `computeReviewTagTotals` walks the full i
 
 ### 6.3 Manual "Calculate" mode
 
-The Relic Impact panel header has an **Auto-update** toggle (default on, persisted in `mt.relic-picker.inputs`). With it off, `useRelicRanking` ignores context changes and only sweeps when `recalculate()` is called; the component shows a **Calculate** button (only in manual mode) and keeps the last Total Damage / Relic Impact visible with a stale note until pressed. The hook tracks `inFlight` explicitly (instead of inferring "computing" from a context mismatch) so manual idle does not spin forever, and exposes `stale` so the UI can mark old results.
+The Relic Impact panel header has an **Auto-update** toggle (default on, persisted in `mt.relic-picker.inputs`). With it off, `useRelicRanking` ignores context changes for sweeps and only sweeps when `recalculate()` is called; the component shows a **Calculate** button (only in manual mode) and keeps the last Total Damage visible with a stale note until pressed. The hook tracks `inFlight` explicitly (instead of inferring "computing" from a context mismatch) so manual idle does not spin forever, and exposes `stale` so the UI can mark old results.
+
+In manual mode the **selectable candidate list** still updates immediately from the current team/holdings via `computeRelicCandidateStructure` (`createRelicRankingContext` + `computeEligibleRelicCandidates` + effect grouping, no engine sweep). This keeps tier transitions usable (Silver → Gold appears, deselecting brings the removed option back) and also shows the list before the first Calculate. While the result is stale (or before any sweep), every percentage is blanked (`null` → `—`), the baseline Total Damage stays at the last calculated value, and the sweep only runs on Calculate. `upToDate` is exposed so Calculate stays enabled until the current context has a settled result.
 
 ### 6.4 Damage-relevance prefilter (gated OFF)
 

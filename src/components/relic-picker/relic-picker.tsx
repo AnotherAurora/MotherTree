@@ -496,6 +496,7 @@ export function RelicPicker({
     ranking,
     computing,
     stale,
+    upToDate,
     recalculate,
     progress,
     error: rankingError,
@@ -567,8 +568,12 @@ export function RelicPicker({
   const impactLoading =
     hasDamageDealer && (computing || (autoUpdate && teamLoading));
   const canCalculate = activeTeamData != null && relicCatalog != null;
-  const calculateDisabled =
-    computing || !canCalculate || (!stale && ranking != null);
+  const calculateDisabled = computing || !canCalculate || upToDate;
+  const manualPreview =
+    !autoUpdate &&
+    !rankingBusy &&
+    baselineTotal == null &&
+    rankedRows.length > 0;
 
   if (!hydrated) {
     return <CalculatorPendingHydration />;
@@ -713,7 +718,14 @@ Total Burst Damage Approximation
 
         {stale && !rankingBusy && (
           <p className="mt-2 text-xs text-amber-700">
-            Results may be out of date — press Calculate to update.
+            Selections changed — press Calculate to update percentages and
+            totals.
+          </p>
+        )}
+        {manualPreview && (
+          <p className="mt-2 text-xs text-[var(--mt-ink-muted)]">
+            Select relics freely, then press Calculate to compute impact and
+            percentages.
           </p>
         )}
 
