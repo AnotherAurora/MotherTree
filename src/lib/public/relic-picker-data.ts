@@ -5,6 +5,7 @@
  * by the public read allowlist and expects the raw `PublicRow` arrays to be
  * fetched via `fetchAllPublicTable`.
  */
+import type { RelicTier } from "@/lib/assets/relic-tier-backgrounds";
 import { AWAKENER_ENLIGHTENMENT_OPTIONS } from "@/lib/enlightenment-options";
 import { indexCopyProviderMembersByGroupId } from "@/lib/path-carver/copy-instances";
 import { REQUIRED_BASE_STAT_TAG_IDS } from "@/lib/path-carver/awakener-base-stats";
@@ -781,6 +782,7 @@ export type PublicRelicCatalogSource = {
     | "id"
     | "relic_id"
     | "tag_id"
+    | "tier"
     | "trigger_condition"
     | "value_scalar"
     | "instance_count"
@@ -808,12 +810,23 @@ export function buildPublicRelicCatalog(
   }));
 
   const tagRowsById = new Map(catalog.tags.map((t) => [t.id, t]));
-  const rows: (RelicRtmRow & { relicId: number })[] = catalog.relicManifestations
-    .filter((row) => !row.is_ignored)
+  const rows: (RelicRtmRow & {
+    relicId: number;
+    tier: RelicTier;
+    isIgnored?: boolean;
+  })[] = catalog.relicManifestations
+    .filter(
+      (row) =>
+        row.tier === "Silver" ||
+        row.tier === "Gold" ||
+        row.tier === "Cursed",
+    )
     .map((row) => {
       const tag = tagRowsById.get(row.tag_id);
       return {
         relicId: row.relic_id,
+        tier: row.tier as RelicTier,
+        isIgnored: row.is_ignored,
         id: row.id,
         tagId: row.tag_id,
         tagName: tag?.tag_name ?? "Unknown",

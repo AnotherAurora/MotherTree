@@ -145,12 +145,11 @@ export const PUBLIC_TABLE_COLUMNS = {
     "required_realm",
   ],
   relic: ["id", "name", "tier", "required_realm1", "required_realm2", "is_damage"],
-  // Silver-tier coordination: add `tier` here (and in the relic catalog
-  // loader projection) when relic_tag_manifestation.tier lands.
   relic_tag_manifestation: [
     "id",
     "relic_id",
     "tag_id",
+    "tier",
     "trigger_condition",
     "value_scalar",
     "instance_count",

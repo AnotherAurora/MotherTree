@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { ChevronDown, Upload } from "lucide-react";
 import { ForeignKeyCombobox } from "@/components/admin/foreign-key-combobox";
+import { useNativeChangeCommit } from "@/components/relic-picker/use-native-change-commit";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -41,10 +42,10 @@ type RelicTeamBuilderProps = {
   onPosseChange: (posseId: number | null) => void;
   accountLevelText: string;
   onAccountLevelTextChange: (value: string) => void;
-  onCommitAccountLevel: () => void;
+  onCommitAccountLevel: (value: string) => void;
   ownedPosseText: string;
   onOwnedPosseTextChange: (value: string) => void;
-  onCommitOwnedPosseCount: () => void;
+  onCommitOwnedPosseCount: (value: string) => void;
   hsr: boolean;
   onHsrChange: (value: boolean) => void;
   importing: boolean;
@@ -385,6 +386,9 @@ export function RelicTeamBuilder({
   highlightDamageDealer,
   onImportOpen,
 }: RelicTeamBuilderProps) {
+  const accountLevelInputRef = useNativeChangeCommit(onCommitAccountLevel);
+  const ownedPosseInputRef = useNativeChangeCommit(onCommitOwnedPosseCount);
+
   const optionMap = useMemo(
     () => buildAwakenerOptionMap(awakenerOptions),
     [awakenerOptions],
@@ -516,6 +520,7 @@ export function RelicTeamBuilder({
               Account Level (1–100)
             </Label>
             <Input
+              ref={accountLevelInputRef}
               id="account-level"
               type="number"
               min={1}
@@ -523,7 +528,7 @@ export function RelicTeamBuilder({
               autoComplete="off"
               value={accountLevelText}
               onChange={(event) => onAccountLevelTextChange(event.target.value)}
-              onBlur={onCommitAccountLevel}
+              onBlur={(event) => onCommitAccountLevel(event.currentTarget.value)}
               onKeyDown={(event) => {
                 if (event.key === "Enter") event.currentTarget.blur();
               }}
@@ -539,6 +544,7 @@ export function RelicTeamBuilder({
               Owned Posse (1–{MAX_OWNED_POSSE_COUNT})
             </Label>
             <Input
+              ref={ownedPosseInputRef}
               id="owned-posse"
               type="number"
               min={1}
@@ -546,7 +552,9 @@ export function RelicTeamBuilder({
               autoComplete="off"
               value={ownedPosseText}
               onChange={(event) => onOwnedPosseTextChange(event.target.value)}
-              onBlur={onCommitOwnedPosseCount}
+              onBlur={(event) =>
+                onCommitOwnedPosseCount(event.currentTarget.value)
+              }
               onKeyDown={(event) => {
                 if (event.key === "Enter") event.currentTarget.blur();
               }}

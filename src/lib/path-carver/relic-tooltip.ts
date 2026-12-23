@@ -1,7 +1,9 @@
+import type { RelicTier } from "@/lib/assets/relic-tier-backgrounds";
 import { resolveRelicValueScalar } from "@/lib/path-carver/relic-research-curve";
-import type {
-  RelicCatalogEntry,
-  RelicValueInputs,
+import {
+  getRelicTierVariant,
+  type RelicCatalogEntry,
+  type RelicValueInputs,
 } from "@/lib/path-carver/relic-manifestations";
 
 export type RelicTooltipRow = {
@@ -24,9 +26,12 @@ export type RelicTooltipRow = {
  */
 export function resolveRelicTooltipRows(
   entry: RelicCatalogEntry,
+  tier: RelicTier,
   inputs: RelicValueInputs,
 ): RelicTooltipRow[] {
-  return entry.manifestations.map((row) => {
+  const variant = getRelicTierVariant(entry, tier);
+  if (!variant) return [];
+  return variant.manifestations.map((row) => {
     const perTrigger = resolveRelicValueScalar({
       kind: row.kind,
       baseFormula: row.baseFormula,

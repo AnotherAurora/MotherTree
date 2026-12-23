@@ -49,12 +49,11 @@ const RELIC_CATALOG_COLUMNS = [
   "is_damage",
 ] as const satisfies readonly PublicColumn<"relic">[];
 
-// Silver-tier coordination: add `tier` here and in the catalog builder when
-// relic_tag_manifestation.tier lands.
 const RELIC_MANIFESTATION_CATALOG_COLUMNS = [
   "id",
   "relic_id",
   "tag_id",
+  "tier",
   "trigger_condition",
   "value_scalar",
   "instance_count",

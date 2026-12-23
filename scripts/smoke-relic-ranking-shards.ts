@@ -5,17 +5,31 @@
  * The Relic Picker runs its candidate sweep across a pool of Web Workers. Each
  * worker evaluates a disjoint subset of candidates with its own total cache via
  * `computeRelicCandidateTotals`. This asserts that merging those shards (and
- * sorting with the shared comparator) reproduces the single-shard result exactly.
+ * sorting with the shared comparator) reproduces the single-shard and
+ * sequential `computeRelicRanking` results for add, upgrade, downgrade-source,
+ * and Cursed holdings states.
  * Skips (exit 0) when Supabase env vars are absent.
  */
 import {
+  candidateRefOf,
   compareRelicRankingRows,
-  computeEligibleRelicEntries,
+  computeEligibleRelicCandidates,
   computeRelicCandidateTotals,
+  computeRelicRanking,
   createRelicRankingContext,
+  type RelicCandidate,
   type RelicRankingRow,
 } from "../src/lib/path-carver/relic-candidates";
-import type { RelicCatalogEntry } from "../src/lib/path-carver/relic-manifestations";
+import {
+  deselectRelicHolding,
+  relicCandidateKey,
+  type RelicCandidateRef,
+  type RelicHolding,
+} from "../src/lib/path-carver/relic-holdings";
+import type {
+  RelicCatalogEntry,
+  RelicValueInputs,
+} from "../src/lib/path-carver/relic-manifestations";
 import {
   buildPublicRelicCatalog,
   buildPublicTeamData,
@@ -25,7 +39,6 @@ import type { PublicReadTable } from "../src/lib/public-read/allowlist";
 import { fetchAllPublicTable } from "../src/lib/public-read/fetch";
 import { createAnonClient } from "../src/lib/supabase/anon";
 import { createEmptySlots } from "../src/lib/simulator/types";
-import type { RelicValueInputs } from "../src/lib/path-carver/relic-manifestations";
 import type { TeamData } from "../src/lib/team-data/types";
 
 function assert(cond: boolean, msg: string): void {
@@ -33,7 +46,7 @@ function assert(cond: boolean, msg: string): void {
 }
 
 /** Candidate subset size kept small so the smoke stays well under the 1-minute mark. */
-const CANDIDATE_LIMIT = 6;
+const CANDIDATE_LIMIT = 4;
 
 const TABLES: PublicReadTable[] = [
   "awakener",
@@ -92,96 +105,101 @@ type SweepArgs = {
   teamData: TeamData;
   damageDealerAwakenerIds: number[];
   relicCatalog: RelicCatalogEntry[];
-  selectedRelicIds: number[];
+  holdings: RelicHolding[];
   inputs: RelicValueInputs;
 };
 
 /** Reference: one call over all subset candidates (single worker). */
 function referenceRows(
-  args: SweepArgs & { candidates: RelicCatalogEntry[] },
-): { baselineTotal: number | null; rows: Map<number, number> } {
+  args: SweepArgs & { candidates: RelicCandidateRef[] },
+): { baselineTotal: number | null; rows: Map<string, number> } {
   const { teamData, damageDealerAwakenerIds, relicCatalog } = args;
   const { applyContext } = createRelicRankingContext(
     teamData,
     damageDealerAwakenerIds,
   );
-  const eligible = computeEligibleRelicEntries(
+  const eligible = computeEligibleRelicCandidates(
     applyContext,
     relicCatalog,
-    args.selectedRelicIds,
+    args.holdings,
   );
   const result = computeRelicCandidateTotals({
     teamData,
     applyContext,
     relicCatalog,
-    eligibleRelicIds: eligible.map((entry) => entry.relicId),
-    selectedRelicIds: args.selectedRelicIds,
-    candidateRelicIds: args.candidates.map((entry) => entry.relicId),
+    eligibleCandidates: eligible.map(candidateRefOf),
+    holdings: args.holdings,
+    candidates: args.candidates,
     inputs: args.inputs,
     totalCache: new Map(),
     includeBaseline: true,
   });
-  const rows = new Map<number, number>();
-  for (const row of result.rows) rows.set(row.relicId, row.total);
+  const rows = new Map<string, number>();
+  for (const row of result.rows) rows.set(relicCandidateKey(row), row.total);
   return { baselineTotal: result.baselineTotal, rows };
 }
 
 /** Mimic the worker pool: partition candidates across N workers, merge rows. */
 function shardedRows(
-  args: SweepArgs & { candidates: RelicCatalogEntry[]; shardCount: number },
-): { baselineTotal: number | null; rows: Map<number, number> } {
+  args: SweepArgs & { candidates: RelicCandidateRef[]; shardCount: number },
+): { baselineTotal: number | null; rows: Map<string, number> } {
   const { teamData, damageDealerAwakenerIds, relicCatalog, candidates } = args;
   const { applyContext } = createRelicRankingContext(
     teamData,
     damageDealerAwakenerIds,
   );
-  const eligible = computeEligibleRelicEntries(
+  const eligible = computeEligibleRelicCandidates(
     applyContext,
     relicCatalog,
-    args.selectedRelicIds,
+    args.holdings,
   );
-  const eligibleRelicIds = eligible.map((entry) => entry.relicId);
+  const eligibleCandidates = eligible.map(candidateRefOf);
 
-  const shards: RelicCatalogEntry[][] = Array.from(
+  const shards: RelicCandidateRef[][] = Array.from(
     { length: args.shardCount },
     () => [],
   );
-  candidates.forEach((entry, index) => {
-    shards[index % args.shardCount].push(entry);
+  candidates.forEach((candidate, index) => {
+    shards[index % args.shardCount].push(candidate);
   });
 
   let baselineTotal: number | null = null;
-  const rows = new Map<number, number>();
+  const rows = new Map<string, number>();
   shards.forEach((shard, index) => {
     const result = computeRelicCandidateTotals({
       teamData,
       applyContext,
       relicCatalog,
-      eligibleRelicIds,
-      selectedRelicIds: args.selectedRelicIds,
-      candidateRelicIds: shard.map((entry) => entry.relicId),
+      eligibleCandidates,
+      holdings: args.holdings,
+      candidates: shard,
       inputs: args.inputs,
       totalCache: new Map(),
       includeBaseline: index === 0,
     });
     if (result.baselineTotal != null) baselineTotal = result.baselineTotal;
-    for (const row of result.rows) rows.set(row.relicId, row.total);
+    for (const row of result.rows) {
+      rows.set(relicCandidateKey(row), row.total);
+    }
   });
   return { baselineTotal, rows };
 }
 
 function rankedFromRows(
-  candidates: RelicCatalogEntry[],
+  candidates: RelicCandidate[],
   baselineTotal: number | null,
-  rows: Map<number, number>,
+  rows: Map<string, number>,
 ): RelicRankingRow[] {
   const baseline = baselineTotal ?? 0;
   const ranked: RelicRankingRow[] = [];
-  for (const entry of candidates) {
-    const total = rows.get(entry.relicId);
+  for (const candidate of candidates) {
+    const total = rows.get(candidate.candidateKey);
     if (total == null) continue;
     ranked.push({
-      entry,
+      entry: candidate.entry,
+      tier: candidate.tier,
+      replacedTier: candidate.replacedTier,
+      candidateKey: candidate.candidateKey,
       total,
       percentIncrease:
         baseline > 0 ? ((total - baseline) / baseline) * 100 : null,
@@ -189,6 +207,28 @@ function rankedFromRows(
   }
   ranked.sort(compareRelicRankingRows);
   return ranked;
+}
+
+function assertRankedEqual(
+  actual: readonly RelicRankingRow[],
+  expected: readonly RelicRankingRow[],
+  label: string,
+): void {
+  assert(
+    actual.length === expected.length,
+    `${label} length ${actual.length} === ${expected.length}`,
+  );
+  for (let i = 0; i < actual.length; i += 1) {
+    const a = actual[i]!;
+    const b = expected[i]!;
+    assert(
+      a.candidateKey === b.candidateKey &&
+        a.total === b.total &&
+        a.percentIncrease === b.percentIncrease,
+      `${label} #${i} ${a.candidateKey}:${a.total}/${a.percentIncrease} === ` +
+        `${b.candidateKey}:${b.total}/${b.percentIncrease}`,
+    );
+  }
 }
 
 async function main(): Promise<void> {
@@ -218,74 +258,143 @@ async function main(): Promise<void> {
   const relicCatalog = buildPublicRelicCatalog(catalog);
   const damageDealerAwakenerIds = awakeners.map((a) => a.id);
   const inputs = { accountLevel: 50, ownedPosseCount: 50, hsr: false };
-
-  const base: SweepArgs = {
-    teamData,
-    damageDealerAwakenerIds,
-    relicCatalog,
-    selectedRelicIds: [],
-    inputs,
-  };
   const { applyContext } = createRelicRankingContext(
     teamData,
     damageDealerAwakenerIds,
   );
-  const eligible = computeEligibleRelicEntries(
+
+  const unowned = computeEligibleRelicCandidates(
     applyContext,
     relicCatalog,
     [],
   );
-  const candidates = eligible.slice(0, CANDIDATE_LIMIT);
-  assert(candidates.length > 0, "expected at least one eligible relic");
+  assert(unowned.length > 0, "expected at least one eligible candidate");
 
-  const selectedFirst = [candidates[0].relicId];
-  const scenarios: number[][] = [[], selectedFirst];
+  const firstSilver = unowned.find(
+    (candidate) => candidate.tier === "Silver" && candidate.replacedTier === null,
+  );
+  const firstCursed = unowned.find(
+    (candidate) => candidate.tier === "Cursed" && candidate.replacedTier === null,
+  );
+  const firstGoldHeld = unowned.find(
+    (candidate) =>
+      candidate.entry.tier === "Gold" &&
+      candidate.entry.variants.Gold != null,
+  );
+
+  const scenarios: { label: string; holdings: RelicHolding[] }[] = [
+    { label: "add", holdings: [] },
+  ];
+  if (firstSilver != null) {
+    const silverHeld: RelicHolding[] = [
+      { relicId: firstSilver.entry.relicId, tier: "Silver" },
+    ];
+    scenarios.push({ label: "upgrade", holdings: silverHeld });
+    // Deselecting Gold steps down to Silver, which should offer Gold again.
+    const goldHeld: RelicHolding[] = [
+      { relicId: firstSilver.entry.relicId, tier: "Gold" },
+    ];
+    scenarios.push({
+      label: "downgrade",
+      holdings: deselectRelicHolding(goldHeld, firstSilver.entry.relicId),
+    });
+  }
+  if (firstCursed != null) {
+    scenarios.push({
+      label: "cursed-held",
+      holdings: [{ relicId: firstCursed.entry.relicId, tier: "Cursed" }],
+    });
+  } else if (firstGoldHeld != null) {
+    scenarios.push({
+      label: "gold-held",
+      holdings: [{ relicId: firstGoldHeld.entry.relicId, tier: "Gold" }],
+    });
+  }
+
   let checked = 0;
 
-  for (const selectedRelicIds of scenarios) {
-    const subset = selectedRelicIds.length > 0 ? candidates.slice(1) : candidates;
-    assert(subset.length > 0, "expected candidate subset");
-    const sweepArgs: SweepArgs = { ...base, selectedRelicIds };
-    const reference = referenceRows({ ...sweepArgs, candidates: subset });
+  for (const scenario of scenarios) {
+    const eligible = computeEligibleRelicCandidates(
+      applyContext,
+      relicCatalog,
+      scenario.holdings,
+    );
+    const candidates = eligible.slice(0, CANDIDATE_LIMIT);
+    assert(candidates.length > 0, `${scenario.label}: expected candidate subset`);
+    assert(
+      candidates.every(
+        (candidate) =>
+          candidate.tier !== "Gold" ||
+          candidate.replacedTier === "Silver" ||
+          scenario.holdings.length === 0,
+      ),
+      `${scenario.label}: Gold candidates replace Silver`,
+    );
+    const candidateRefs = candidates.map(candidateRefOf);
+    const sweepArgs: SweepArgs = {
+      teamData,
+      damageDealerAwakenerIds,
+      relicCatalog,
+      holdings: scenario.holdings,
+      inputs,
+    };
+    const reference = referenceRows({ ...sweepArgs, candidates: candidateRefs });
     const expected = rankedFromRows(
-      subset,
+      candidates,
       reference.baselineTotal,
       reference.rows,
+    );
+
+    // Sequential computeRelicRanking over the same candidate families plus the
+    // currently held families (baseline needs their manifestations).
+    const miniCatalogById = new Map(
+      candidates.map((candidate) => [candidate.entry.relicId, candidate.entry]),
+    );
+    const catalogById = new Map(
+      relicCatalog.map((entry) => [entry.relicId, entry]),
+    );
+    for (const holding of scenario.holdings) {
+      const heldEntry = catalogById.get(holding.relicId);
+      if (heldEntry) miniCatalogById.set(heldEntry.relicId, heldEntry);
+    }
+    const miniCatalog = [...miniCatalogById.values()];
+    const sequential = computeRelicRanking({
+      teamData,
+      damageDealerAwakenerIds,
+      relicCatalog: miniCatalog,
+      holdings: scenario.holdings,
+      inputs,
+    });
+    assertRankedEqual(
+      sequential.ranked,
+      expected,
+      `${scenario.label} sequential`,
     );
 
     for (const shardCount of [1, 2, 3, 8]) {
       const sharded = shardedRows({
         ...sweepArgs,
-        candidates: subset,
+        candidates: candidateRefs,
         shardCount,
       });
       const actual = rankedFromRows(
-        subset,
+        candidates,
         sharded.baselineTotal,
         sharded.rows,
       );
-      assert(
-        actual.length === expected.length,
-        `selection=[${selectedRelicIds}] shards=${shardCount} length ${actual.length} === ${expected.length}`,
+      assertRankedEqual(
+        actual,
+        expected,
+        `${scenario.label} shards=${shardCount}`,
       );
-      for (let i = 0; i < actual.length; i += 1) {
-        const a = actual[i];
-        const b = expected[i];
-        assert(
-          a.entry.relicId === b.entry.relicId &&
-            a.total === b.total &&
-            a.percentIncrease === b.percentIncrease,
-          `selection=[${selectedRelicIds}] shards=${shardCount} #${i} ` +
-            `${a.entry.name}:${a.total}/${a.percentIncrease} === ` +
-            `${b.entry.name}:${b.total}/${b.percentIncrease}`,
-        );
-      }
       checked += actual.length;
     }
   }
 
   console.log(
-    `Sharded parity OK: ${checked} rows across ${scenarios.length} selections.`,
+    `Sharded parity OK: ${checked} rows across ${scenarios.length} scenarios (${scenarios
+      .map((scenario) => scenario.label)
+      .join(", ")}).`,
   );
 }
 

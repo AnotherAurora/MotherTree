@@ -24,6 +24,7 @@ import {
   buildPublicTeamData,
   buildSupportedAwakenerIds,
   validatePublicTeamSelection,
+  type PublicRelicCatalogSource,
   type PublicTeamCatalog,
   type PublicTeamSelection,
 } from "../src/lib/public/relic-picker-data";
@@ -181,6 +182,134 @@ function selectionValidationChecks(): void {
   );
 }
 
+function catalogBuilderChecks(): void {
+  console.log("\n1b) Tiered relic catalog builder (pure)");
+  const baseManifestation = {
+    tag_id: 100,
+    trigger_condition: null,
+    value_scalar: 1,
+    instance_count: 1,
+    kind: "fixed" as const,
+    base_formula: null,
+    target_type: "aoe" as const,
+    dependency_stat: null,
+    is_accumulating: false,
+    is_ignored: false,
+  };
+  const source: PublicRelicCatalogSource = {
+    relics: [
+      {
+        id: 1,
+        name: "Complete Gold Family",
+        tier: "Gold",
+        required_realm1: null,
+        required_realm2: null,
+        is_damage: true,
+      },
+      {
+        id: 2,
+        name: "Missing Silver",
+        tier: "Gold",
+        required_realm1: null,
+        required_realm2: null,
+        is_damage: true,
+      },
+      {
+        id: 3,
+        name: "Missing Gold",
+        tier: "Gold",
+        required_realm1: null,
+        required_realm2: null,
+        is_damage: true,
+      },
+      {
+        id: 4,
+        name: "Cursed Family",
+        tier: "Cursed",
+        required_realm1: null,
+        required_realm2: null,
+        is_damage: true,
+      },
+      {
+        id: 5,
+        name: "Missing Cursed",
+        tier: "Cursed",
+        required_realm1: null,
+        required_realm2: null,
+        is_damage: true,
+      },
+    ],
+    relicManifestations: [
+      {
+        ...baseManifestation,
+        id: 11,
+        relic_id: 1,
+        tier: "Silver",
+        value_scalar: 0.5,
+      },
+      {
+        ...baseManifestation,
+        id: 12,
+        relic_id: 1,
+        tier: "Gold",
+        value_scalar: 1,
+      },
+      {
+        ...baseManifestation,
+        id: 13,
+        relic_id: 1,
+        tier: "Silver",
+        value_scalar: 99,
+        is_ignored: true,
+      },
+      {
+        ...baseManifestation,
+        id: 21,
+        relic_id: 2,
+        tier: "Gold",
+        value_scalar: 1,
+      },
+      {
+        ...baseManifestation,
+        id: 31,
+        relic_id: 3,
+        tier: "Silver",
+        value_scalar: 0.5,
+      },
+      {
+        ...baseManifestation,
+        id: 41,
+        relic_id: 4,
+        tier: "Cursed",
+        value_scalar: 2,
+      },
+    ],
+    tags: [{ id: 100, tag_name: "Support.Test", is_percent: false }],
+  };
+
+  const catalog = buildPublicRelicCatalog(source);
+  assert(
+    catalog.length === 2 &&
+      catalog.some((entry) => entry.relicId === 1) &&
+      catalog.some((entry) => entry.relicId === 4),
+    "excludes Gold families missing a tier and Cursed families missing Cursed",
+  );
+  const goldFamily = catalog.find((entry) => entry.relicId === 1)!;
+  assert(
+    goldFamily.variants.Silver?.manifestations.length === 1 &&
+      goldFamily.variants.Silver?.manifestations[0]?.valueScalar === 0.5 &&
+      goldFamily.variants.Gold?.manifestations[0]?.valueScalar === 1,
+    "keeps Silver/Gold rows separate and drops ignored rows",
+  );
+  const cursedFamily = catalog.find((entry) => entry.relicId === 4)!;
+  assert(
+    cursedFamily.variants.Cursed?.manifestations[0]?.valueScalar === 2 &&
+      cursedFamily.variants.Silver == null &&
+      cursedFamily.variants.Gold == null,
+    "Cursed family owns only its Cursed variant",
+  );
+}
+
 async function selectionValidationDoesNotReadCheck(): Promise<void> {
   let fromCalled = false;
   const fakeClient = {
@@ -207,6 +336,7 @@ async function selectionValidationDoesNotReadCheck(): Promise<void> {
 async function main(): Promise<void> {
   console.log("smoke-relic-picker-data\n");
   selectionValidationChecks();
+  catalogBuilderChecks();
   await selectionValidationDoesNotReadCheck();
 
   if (
@@ -326,8 +456,27 @@ async function main(): Promise<void> {
     JSON.stringify(actualCatalog) === JSON.stringify(expectedCatalog),
     "loadPublicRelicCatalog rows match previous combined path",
   );
+  assert(
+    actualCatalog.every((entry) =>
+      entry.tier === "Gold"
+        ? entry.variants.Silver != null && entry.variants.Gold != null
+        : entry.tier === "Cursed"
+          ? entry.variants.Cursed != null
+          : false,
+    ),
+    "live catalog carries complete tier variants (including projected tier)",
+  );
+  const silverFamilies = actualCatalog.filter(
+    (entry) => entry.variants.Silver != null,
+  ).length;
+  const goldFamilies = actualCatalog.filter(
+    (entry) => entry.variants.Gold != null,
+  ).length;
+  const cursedFamilies = actualCatalog.filter(
+    (entry) => entry.variants.Cursed != null,
+  ).length;
   console.log(
-    `  catalog: ${actualCatalog.length} entries / ${Math.round(bytesOf(actualCatalog) / 1024)} KB serialized (${tCatalogMs.toFixed(1)} ms incl. network)`,
+    `  catalog: ${actualCatalog.length} entries (${silverFamilies} Silver / ${goldFamilies} Gold / ${cursedFamilies} Cursed variants) / ${Math.round(bytesOf(actualCatalog) / 1024)} KB serialized (${tCatalogMs.toFixed(1)} ms incl. network)`,
   );
 
   console.log("\n4) Page supportedAwakenerIds parity");

@@ -1,3 +1,4 @@
+import type { RelicTier } from "@/lib/assets/relic-tier-backgrounds";
 import { computeReviewTagTotals } from "@/lib/path-carver/aggregate-tag-scalars";
 import {
   computeDamageRelevance,
@@ -10,46 +11,95 @@ import {
   type ManifestationApplyContext,
 } from "@/lib/path-carver/manifestation-apply";
 import {
+  applyRelicCandidate,
+  applyRelicTransition,
+  nextRelicTransition,
+  relicCandidateKey,
+  relicHoldingsKey,
+  relicVariantKey,
+  sortRelicHoldings,
+  type RelicCandidateRef,
+  type RelicHolding,
+} from "@/lib/path-carver/relic-holdings";
+import {
   buildRelicManifestations,
-  groupRelicsByEffect,
+  getRelicTierVariant,
+  groupRelicCandidatesByEffect,
   type RelicCatalogEntry,
   type RelicValueInputs,
 } from "@/lib/path-carver/relic-manifestations";
 import { computeTotalDamage } from "@/lib/path-carver/total-damage";
 import type { Manifestation, TeamData } from "@/lib/team-data/types";
 
+/** A materialized eligible next-state candidate (includes catalog metadata). */
+export type RelicCandidate = {
+  entry: RelicCatalogEntry;
+  relicId: number;
+  tier: RelicTier;
+  replacedTier: RelicTier | null;
+  candidateKey: string;
+  resultingHoldings: RelicHolding[];
+};
+
+export function candidateRefOf(candidate: RelicCandidateRef): RelicCandidateRef {
+  return {
+    relicId: candidate.relicId,
+    tier: candidate.tier,
+    replacedTier: candidate.replacedTier,
+  };
+}
+
+export function buildRelicCandidate(
+  entry: RelicCatalogEntry,
+  holdings: readonly RelicHolding[],
+  ref: RelicCandidateRef,
+): RelicCandidate {
+  return {
+    entry,
+    relicId: ref.relicId,
+    tier: ref.tier,
+    replacedTier: ref.replacedTier,
+    candidateKey: relicCandidateKey(ref),
+    resultingHoldings: applyRelicCandidate(holdings, ref),
+  };
+}
+
 export type RelicRankingRow = {
   entry: RelicCatalogEntry;
+  /** Candidate target tier (Silver while unowned, Gold while Silver is held). */
+  tier: RelicTier;
+  /** Held tier replaced by this candidate, or null for an add. */
+  replacedTier: RelicTier | null;
+  /** Tier-aware candidate identity (relic + target tier + replaced state). */
+  candidateKey: string;
   total: number;
   /** Percent change vs the current baseline total. `null` when baseline is 0. */
   percentIncrease: number | null;
   /**
-   * Number of eligible relics sharing this relic's resolved effect (including
+   * Number of candidates sharing this candidate's complete change (including
    * itself). `> 1` means the impact was computed once and shared. Undefined
    * treated as 1.
    */
   groupSize?: number;
   /**
-   * `relicId` of the group representative whose total this row shares. Equals
-   * the row's own `relicId` for ungrouped relics. Used to keep grouped relics
-   * adjacent in the result list / UI.
+   * `candidateKey` of the group representative whose total this row shares.
+   * Equals the row's own `candidateKey` for ungrouped candidates.
    */
-  representativeId?: number;
+  representativeKey?: string;
 };
 
 export type RelicRankingResult = {
-  /** Eligible, not-yet-selected damage relics. */
-  eligible: RelicCatalogEntry[];
+  /** Eligible next-state candidates for the current holdings. */
+  eligible: RelicCandidate[];
   baselineTotal: number;
   ranked: RelicRankingRow[];
 };
 
-/** Cache of finalized Total Damage by selection key. */
+/** Cache of finalized Total Damage by tier-aware holdings key. */
 export type RelicTotalCache = Map<string, number>;
 
 /** Candidate totals for a shard of the sweep (worker-friendly, plain data). */
-export type RelicCandidateTotalRow = {
-  relicId: number;
+export type RelicCandidateTotalRow = RelicCandidateRef & {
   total: number;
 };
 
@@ -75,11 +125,7 @@ export function relicValueInputsKey(inputs: RelicValueInputs): string {
   return `${inputs.accountLevel}:${inputs.ownedPosseCount}:${inputs.hsr ? 1 : 0}`;
 }
 
-export function relicSelectionKey(selectedRelicIds: readonly number[]): string {
-  return [...selectedRelicIds].sort((a, b) => a - b).join(",");
-}
-
-/** Sort ranked rows: percent desc, then name. Shared by worker + main thread. */
+/** Sort ranked rows: percent desc, then name, then candidate key. Shared by worker + main thread. */
 export function compareRelicRankingRows(
   a: RelicRankingRow,
   b: RelicRankingRow,
@@ -87,7 +133,9 @@ export function compareRelicRankingRows(
   const av = a.percentIncrease ?? -Infinity;
   const bv = b.percentIncrease ?? -Infinity;
   if (bv !== av) return bv - av;
-  return a.entry.name.localeCompare(b.entry.name);
+  const byName = a.entry.name.localeCompare(b.entry.name);
+  if (byName !== 0) return byName;
+  return a.candidateKey.localeCompare(b.candidateKey);
 }
 
 export type RelicRankingContext = {
@@ -115,22 +163,60 @@ export function createRelicRankingContext(
   };
 }
 
-/** Damage relics whose realm requirement is met and which are not selected. */
-export function computeEligibleRelicEntries(
+/**
+ * Eligible next-state candidates: family-level damage/realm eligibility plus
+ * the pure holdings transition (Gold family: unowned -> Silver, Silver -> Gold,
+ * Gold -> finished; Cursed: unowned -> Cursed, Cursed -> finished).
+ */
+export function computeEligibleRelicCandidates(
   applyContext: ManifestationApplyContext,
   relicCatalog: readonly RelicCatalogEntry[],
-  selectedRelicIds: readonly number[],
-): RelicCatalogEntry[] {
-  const selectedSet = new Set(selectedRelicIds);
-  return relicCatalog.filter(
-    (entry) =>
-      entry.isDamage &&
-      !selectedSet.has(entry.relicId) &&
-      (entry.requiredRealmId == null ||
-        realmRequirementMet(entry.requiredRealmId, applyContext)) &&
-      (entry.requiredRealmId2 == null ||
-        realmRequirementMet(entry.requiredRealmId2, applyContext)),
-  );
+  holdings: readonly RelicHolding[],
+): RelicCandidate[] {
+  const normalizedHoldings = sortRelicHoldings(holdings);
+  const candidates: RelicCandidate[] = [];
+  for (const entry of relicCatalog) {
+    if (!entry.isDamage) continue;
+    if (
+      entry.requiredRealmId != null &&
+      !realmRequirementMet(entry.requiredRealmId, applyContext)
+    ) {
+      continue;
+    }
+    if (
+      entry.requiredRealmId2 != null &&
+      !realmRequirementMet(entry.requiredRealmId2, applyContext)
+    ) {
+      continue;
+    }
+    const transition = nextRelicTransition(
+      normalizedHoldings,
+      entry.relicId,
+      entry.tier,
+    );
+    if (!transition) continue;
+    if (!getRelicTierVariant(entry, transition.toTier)) continue;
+    if (
+      transition.fromTier != null &&
+      !getRelicTierVariant(entry, transition.fromTier)
+    ) {
+      continue;
+    }
+    const ref: RelicCandidateRef = {
+      relicId: entry.relicId,
+      tier: transition.toTier,
+      replacedTier: transition.fromTier,
+    };
+    candidates.push({
+      entry,
+      relicId: entry.relicId,
+      tier: ref.tier,
+      replacedTier: ref.replacedTier,
+      candidateKey: relicCandidateKey(ref),
+      resultingHoldings: applyRelicTransition(normalizedHoldings, transition),
+    });
+  }
+  return candidates;
 }
 
 function computeTotalForSelection(
@@ -163,53 +249,85 @@ function getCachedTotal(
 }
 
 type RelicManifestationResolver = {
-  manifestationsOf: (relicId: number) => Manifestation[];
-  manifestationsFor: (relicIds: readonly number[]) => Manifestation[];
+  manifestationsOf: (relicId: number, tier: RelicTier) => Manifestation[];
+  manifestationsForHoldings: (
+    holdings: readonly RelicHolding[],
+  ) => Manifestation[];
+  manifestationsForCandidateChange: (
+    candidate: RelicCandidateRef,
+  ) => Manifestation[];
 };
 
 function createRelicManifestationResolver(
   byRelicId: ReadonlyMap<number, RelicCatalogEntry>,
   inputs: RelicValueInputs,
 ): RelicManifestationResolver {
-  const cache = new Map<number, Manifestation[]>();
-  const manifestationsOf = (relicId: number): Manifestation[] => {
-    let rows = cache.get(relicId);
+  const cache = new Map<string, Manifestation[]>();
+  const manifestationsOf = (
+    relicId: number,
+    tier: RelicTier,
+  ): Manifestation[] => {
+    const key = relicVariantKey(relicId, tier);
+    let rows = cache.get(key);
     if (rows == null) {
       const entry = byRelicId.get(relicId);
-      rows = entry ? buildRelicManifestations(entry, inputs) : [];
-      cache.set(relicId, rows);
+      rows = entry ? buildRelicManifestations(entry, tier, inputs) : [];
+      cache.set(key, rows);
     }
     return rows;
   };
-  const manifestationsFor = (relicIds: readonly number[]): Manifestation[] => {
+  const manifestationsForHoldings = (
+    holdings: readonly RelicHolding[],
+  ): Manifestation[] => {
     const rows: Manifestation[] = [];
-    for (const relicId of relicIds) rows.push(...manifestationsOf(relicId));
+    for (const holding of sortRelicHoldings(holdings)) {
+      rows.push(...manifestationsOf(holding.relicId, holding.tier));
+    }
     return rows;
   };
-  return { manifestationsOf, manifestationsFor };
+  const manifestationsForCandidateChange = (
+    candidate: RelicCandidateRef,
+  ): Manifestation[] => {
+    const rows: Manifestation[] = [];
+    if (candidate.replacedTier != null) {
+      rows.push(...manifestationsOf(candidate.relicId, candidate.replacedTier));
+    }
+    rows.push(...manifestationsOf(candidate.relicId, candidate.tier));
+    return rows;
+  };
+  return {
+    manifestationsOf,
+    manifestationsForHoldings,
+    manifestationsForCandidateChange,
+  };
 }
 
 type PreparedRelicSweep = {
-  eligible: RelicCatalogEntry[];
+  eligible: RelicCandidateRef[];
   filteredTeamData: TeamData;
-  relevantManifestationsFor: (relicIds: readonly number[]) => Manifestation[];
+  relevantManifestationsForHoldings: (
+    holdings: readonly RelicHolding[],
+  ) => Manifestation[];
   outputsKey: string;
 };
 
 /**
- * Shared per-sweep setup: relevance closure over team + selection + all eligible
- * relics, so the filtered tag/interaction set is stable for the whole sweep.
- * Disabled by default (see DAMAGE_RELEVANCE_FILTER_ENABLED).
+ * Shared per-sweep setup: relevance closure over team + baseline holdings +
+ * every eligible candidate's complete change, so the filtered tag/interaction
+ * set is stable for the whole sweep. Disabled by default (see
+ * DAMAGE_RELEVANCE_FILTER_ENABLED).
  */
 function prepareRelicSweep(args: {
   teamData: TeamData;
   relicCatalog: readonly RelicCatalogEntry[];
-  eligibleAll: readonly RelicCatalogEntry[];
-  selectedRelicIds: readonly number[];
+  eligibleCandidates: readonly RelicCandidateRef[];
+  holdings: readonly RelicHolding[];
   inputs: RelicValueInputs;
 }): PreparedRelicSweep {
-  const { teamData, relicCatalog, eligibleAll, selectedRelicIds, inputs } = args;
-  const byRelicId = new Map(relicCatalog.map((entry) => [entry.relicId, entry]));
+  const { teamData, relicCatalog, eligibleCandidates, holdings, inputs } = args;
+  const byRelicId = new Map(
+    relicCatalog.map((entry) => [entry.relicId, entry]),
+  );
   const resolver = createRelicManifestationResolver(byRelicId, inputs);
 
   const relevance = DAMAGE_RELEVANCE_FILTER_ENABLED
@@ -218,9 +336,9 @@ function prepareRelicSweep(args: {
         defaultInteractions: teamData.defaultInteractions,
         manifestations: [
           ...teamData.manifestations,
-          ...resolver.manifestationsFor(selectedRelicIds),
-          ...eligibleAll.flatMap((entry) =>
-            resolver.manifestationsOf(entry.relicId),
+          ...resolver.manifestationsForHoldings(holdings),
+          ...eligibleCandidates.flatMap((candidate) =>
+            resolver.manifestationsForCandidateChange(candidate),
           ),
         ],
       })
@@ -230,27 +348,27 @@ function prepareRelicSweep(args: {
     ? filterTeamDataToRelevance(teamData, relevance)
     : teamData;
 
-  // A relic whose rows are all outside the closure can only contribute 0.
+  // A candidate whose complete change is outside the closure can contribute 0.
   const eligible =
     relevance == null
-      ? [...eligibleAll]
-      : eligibleAll.filter((entry) =>
+      ? [...eligibleCandidates]
+      : eligibleCandidates.filter((candidate) =>
           resolver
-            .manifestationsOf(entry.relicId)
+            .manifestationsForCandidateChange(candidate)
             .some((m) => relevance.tagIds.has(m.tagId)),
         );
 
-  const relevantManifestationsFor = (
-    relicIds: readonly number[],
+  const relevantManifestationsForHoldings = (
+    currentHoldings: readonly RelicHolding[],
   ): Manifestation[] => {
-    const rows = resolver.manifestationsFor(relicIds);
+    const rows = resolver.manifestationsForHoldings(currentHoldings);
     return relevance ? filterManifestationsToRelevance(rows, relevance) : rows;
   };
 
   return {
     eligible,
     filteredTeamData,
-    relevantManifestationsFor,
+    relevantManifestationsForHoldings,
     outputsKey: relicValueInputsKey(inputs),
   };
 }
@@ -259,10 +377,12 @@ export type RelicCandidateTotalsArgs = {
   teamData: TeamData;
   applyContext: ManifestationApplyContext;
   relicCatalog: readonly RelicCatalogEntry[];
-  /** Precomputed eligible ids for this selection (drives the relevance closure). */
-  eligibleRelicIds: readonly number[];
-  selectedRelicIds: readonly number[];
-  candidateRelicIds: readonly number[];
+  /** Precomputed eligible candidates for this holdings state (drives relevance). */
+  eligibleCandidates: readonly RelicCandidateRef[];
+  /** Current holdings (baseline). */
+  holdings: readonly RelicHolding[];
+  /** Candidates to evaluate in this shard. */
+  candidates: readonly RelicCandidateRef[];
   inputs: RelicValueInputs;
   totalCache?: RelicTotalCache;
   includeBaseline: boolean;
@@ -270,12 +390,12 @@ export type RelicCandidateTotalsArgs = {
 
 export type RelicCandidateTotalsResult = {
   baselineTotal: number | null;
-  eligible: RelicCatalogEntry[];
+  eligible: RelicCandidateRef[];
   rows: RelicCandidateTotalRow[];
 };
 
 /**
- * Compute Total Damage for a subset of eligible candidate relics (plus the
+ * Compute Total Damage for a subset of eligible candidate transitions (plus the
  * baseline when requested). Pure: identical inputs produce identical results, so
  * shards can run in parallel workers and be merged on the main thread.
  */
@@ -286,68 +406,77 @@ export function computeRelicCandidateTotals(
     teamData,
     applyContext,
     relicCatalog,
-    eligibleRelicIds,
-    selectedRelicIds,
-    candidateRelicIds,
+    eligibleCandidates,
+    holdings,
+    candidates,
     inputs,
     totalCache,
     includeBaseline,
   } = args;
+  const normalizedHoldings = sortRelicHoldings(holdings);
 
-  const eligibleSet = new Set(eligibleRelicIds);
-  const eligibleAll = relicCatalog.filter((entry) =>
-    eligibleSet.has(entry.relicId),
-  );
+  const eligibleKeys = new Set(eligibleCandidates.map(relicCandidateKey));
   const sweep = prepareRelicSweep({
     teamData,
     relicCatalog,
-    eligibleAll,
-    selectedRelicIds,
+    eligibleCandidates,
+    holdings: normalizedHoldings,
     inputs,
   });
 
   let baselineTotal: number | null = null;
   if (includeBaseline) {
-    const key = `${sweep.outputsKey}|${relicSelectionKey(selectedRelicIds)}`;
+    const key = `${sweep.outputsKey}|${relicHoldingsKey(normalizedHoldings)}`;
     baselineTotal = getCachedTotal(totalCache, key, () =>
       computeTotalForSelection(
         sweep.filteredTeamData,
         applyContext,
-        sweep.relevantManifestationsFor(selectedRelicIds),
+        sweep.relevantManifestationsForHoldings(normalizedHoldings),
       ),
     );
   }
 
   // Only evaluate candidates that survived the relevance filter; a filtered-out
-  // relict contributes nothing, matching the unfiltered sweep's eligible set.
-  const relevantEligibleSet = new Set(
-    sweep.eligible.map((entry) => entry.relicId),
-  );
-  const ids = candidateRelicIds.filter(
-    (relicId) =>
-      eligibleSet.has(relicId) && relevantEligibleSet.has(relicId),
-  );
-  const rows: RelicCandidateTotalRow[] = ids.map((relicId) => {
-    const withCandidate = [...selectedRelicIds, relicId];
-    const key = `${sweep.outputsKey}|${relicSelectionKey(withCandidate)}`;
+  // transition contributes nothing, matching the unfiltered sweep's eligible set.
+  const relevantEligibleKeys = new Set(sweep.eligible.map(relicCandidateKey));
+  const evaluated: RelicCandidateRef[] = [];
+  const seen = new Set<string>();
+  for (const candidate of candidates) {
+    const key = relicCandidateKey(candidate);
+    if (
+      !eligibleKeys.has(key) ||
+      !relevantEligibleKeys.has(key) ||
+      seen.has(key)
+    ) {
+      continue;
+    }
+    seen.add(key);
+    evaluated.push(candidate);
+  }
+
+  const rows: RelicCandidateTotalRow[] = evaluated.map((candidate) => {
+    const resultingHoldings = applyRelicCandidate(normalizedHoldings, candidate);
+    const key = `${sweep.outputsKey}|${relicHoldingsKey(resultingHoldings)}`;
     const total = getCachedTotal(totalCache, key, () =>
       computeTotalForSelection(
         sweep.filteredTeamData,
         applyContext,
-        sweep.relevantManifestationsFor(withCandidate),
+        sweep.relevantManifestationsForHoldings(resultingHoldings),
       ),
     );
-    return { relicId, total };
+    return { ...candidate, total };
   });
 
   return { baselineTotal, eligible: sweep.eligible, rows };
 }
 
 /**
- * Baseline total (with selected relics applied) plus each remaining eligible
- * relic's standalone total. Sorting/percent formatting is left to the caller.
+ * Baseline total (with current holdings applied) plus each eligible next-state
+ * candidate's resulting total. Candidate totals are "the team with this
+ * candidate's state advanced" relative to the current baseline (so a Gold
+ * upgrade replaces Silver and includes neither both nor an additive delta).
  *
- * `totalCache` is keyed by `inputsKey|selectionKey`, so the candidate that was
+ * `totalCache` is keyed by `inputsKey|holdingsKey`, so the candidate that was
  * just selected becomes the next baseline for free, and re-renders do not
  * re-run the engine.
  */
@@ -355,7 +484,7 @@ export function computeRelicRanking(args: {
   teamData: TeamData;
   damageDealerAwakenerIds: readonly number[];
   relicCatalog: readonly RelicCatalogEntry[];
-  selectedRelicIds: readonly number[];
+  holdings: readonly RelicHolding[];
   inputs: RelicValueInputs;
   totalCache?: RelicTotalCache;
 }): RelicRankingResult {
@@ -363,73 +492,102 @@ export function computeRelicRanking(args: {
     teamData,
     damageDealerAwakenerIds,
     relicCatalog,
-    selectedRelicIds,
+    holdings,
     inputs,
     totalCache,
   } = args;
+  const normalizedHoldings = sortRelicHoldings(holdings);
 
   const { applyContext } = createRelicRankingContext(
     teamData,
     damageDealerAwakenerIds,
   );
-  const eligibleAll = computeEligibleRelicEntries(
+  const eligibleAll = computeEligibleRelicCandidates(
     applyContext,
     relicCatalog,
-    selectedRelicIds,
+    normalizedHoldings,
   );
 
-  // Relics with identical resolved effects share one engine run; the first
-  // catalog entry of each group is evaluated and its total copied to members.
-  const groups = groupRelicsByEffect(eligibleAll, inputs);
+  // Candidates with identical complete changes (removed + added) share one
+  // engine run; the first catalog entry of each group is evaluated.
+  const groups = groupRelicCandidatesByEffect(eligibleAll, inputs);
 
   // No damage dealer ⇒ nothing to calculate. Report a zero baseline and a list
-  // of eligible relics with blank impact rather than sweeping the engine.
+  // of eligible candidates with blank impact rather than sweeping the engine.
   if (damageDealerAwakenerIds.length === 0) {
     return {
       eligible: eligibleAll,
       baselineTotal: 0,
-      ranked: eligibleAll.map((entry) => ({
-        entry,
+      ranked: eligibleAll.map((candidate) => ({
+        entry: candidate.entry,
+        tier: candidate.tier,
+        replacedTier: candidate.replacedTier,
+        candidateKey: candidate.candidateKey,
         total: 0,
         percentIncrease: null,
-        groupSize: groups.sizeOf.get(entry.relicId),
-        representativeId:
-          groups.representativeOf.get(entry.relicId) ?? entry.relicId,
+        groupSize: groups.sizeOf.get(candidate.candidateKey),
+        representativeKey:
+          groups.representativeOf.get(candidate.candidateKey) ??
+          candidate.candidateKey,
       })),
     };
   }
 
-  const eligibleRelicIds = eligibleAll.map((entry) => entry.relicId);
+  const eligibleCandidates = eligibleAll.map(candidateRefOf);
+  const candidateByKey = new Map(
+    eligibleAll.map((candidate) => [candidate.candidateKey, candidate]),
+  );
+  const representativeCandidates: RelicCandidateRef[] = [];
+  for (const representativeKey of groups.membersByRepresentative.keys()) {
+    const candidate = candidateByKey.get(representativeKey);
+    if (candidate) representativeCandidates.push(candidateRefOf(candidate));
+  }
+
   const { baselineTotal, eligible, rows } = computeRelicCandidateTotals({
     teamData,
     applyContext,
     relicCatalog,
-    eligibleRelicIds,
-    selectedRelicIds,
-    candidateRelicIds: [...groups.membersByRepresentative.keys()],
+    eligibleCandidates,
+    holdings: normalizedHoldings,
+    candidates: representativeCandidates,
     inputs,
     totalCache,
     includeBaseline: true,
   });
 
   const baseline = baselineTotal ?? 0;
-  const totalByRelicId = new Map(rows.map((row) => [row.relicId, row.total]));
+  const totalByCandidateKey = new Map(
+    rows.map((row) => [relicCandidateKey(row), row.total]),
+  );
+  const representativeKeys = new Set(
+    eligible.map((candidate) => relicCandidateKey(candidate)),
+  );
+  const eligibleCandidatesByKey = new Map(
+    eligibleAll.map((candidate) => [candidate.candidateKey, candidate]),
+  );
   const ranked: RelicRankingRow[] = [];
-  for (const entry of eligibleAll) {
-    const representativeId =
-      groups.representativeOf.get(entry.relicId) ?? entry.relicId;
-    const total = totalByRelicId.get(representativeId);
+  for (const candidate of eligibleAll) {
+    const representativeKey =
+      groups.representativeOf.get(candidate.candidateKey) ??
+      candidate.candidateKey;
+    if (!representativeKeys.has(representativeKey)) continue;
+    const total = totalByCandidateKey.get(representativeKey);
     if (total == null) continue;
+    // Defensive: the representative must be in the eligible set this sweep saw.
+    if (!eligibleCandidatesByKey.has(candidate.candidateKey)) continue;
     ranked.push({
-      entry,
+      entry: candidate.entry,
+      tier: candidate.tier,
+      replacedTier: candidate.replacedTier,
+      candidateKey: candidate.candidateKey,
       total,
       percentIncrease:
         baseline > 0 ? ((total - baseline) / baseline) * 100 : null,
-      groupSize: groups.sizeOf.get(entry.relicId),
-      representativeId,
+      groupSize: groups.sizeOf.get(candidate.candidateKey),
+      representativeKey,
     });
   }
   ranked.sort(compareRelicRankingRows);
 
-  return { eligible, baselineTotal: baseline, ranked };
+  return { eligible: eligibleAll, baselineTotal: baseline, ranked };
 }
