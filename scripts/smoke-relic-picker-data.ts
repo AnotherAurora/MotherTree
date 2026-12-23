@@ -83,6 +83,8 @@ const TABLES: PublicReadTable[] = [
   "tag_default_interaction",
   "copy_provider_group_member",
   "relic",
+  "relic_set",
+  "relic_set_tag_manifestation",
   "relic_tag_manifestation",
 ];
 
@@ -116,6 +118,8 @@ async function loadFullCatalog(
     defaultInteractions: byTable.get("tag_default_interaction")!,
     copyProviderMembers: byTable.get("copy_provider_group_member")!,
     relics: byTable.get("relic")!,
+    relicSets: byTable.get("relic_set")!,
+    relicSetManifestations: byTable.get("relic_set_tag_manifestation")!,
     relicManifestations: byTable.get("relic_tag_manifestation")!,
   } as unknown as PublicTeamCatalog;
 }
@@ -205,6 +209,7 @@ function catalogBuilderChecks(): void {
         required_realm1: null,
         required_realm2: null,
         is_damage: true,
+        relic_set_id: 1,
       },
       {
         id: 2,
@@ -213,6 +218,7 @@ function catalogBuilderChecks(): void {
         required_realm1: null,
         required_realm2: null,
         is_damage: true,
+        relic_set_id: 1,
       },
       {
         id: 3,
@@ -221,6 +227,7 @@ function catalogBuilderChecks(): void {
         required_realm1: null,
         required_realm2: null,
         is_damage: true,
+        relic_set_id: 1,
       },
       {
         id: 4,
@@ -229,6 +236,7 @@ function catalogBuilderChecks(): void {
         required_realm1: null,
         required_realm2: null,
         is_damage: true,
+        relic_set_id: 1,
       },
       {
         id: 5,
@@ -237,6 +245,32 @@ function catalogBuilderChecks(): void {
         required_realm1: null,
         required_realm2: null,
         is_damage: true,
+        relic_set_id: 1,
+      },
+    ],
+    relicSets: [
+      {
+        id: 1,
+        name: "Test Set",
+        is_damage: true,
+        required_realm1: null,
+        required_realm2: null,
+      },
+    ],
+    relicSetManifestations: [
+      {
+        ...baseManifestation,
+        id: 101,
+        relic_set_id: 1,
+        relic_requirement: 3,
+        metadata: "3-set bonus",
+      },
+      {
+        ...baseManifestation,
+        id: 102,
+        relic_set_id: 1,
+        relic_requirement: 6,
+        metadata: "6-set bonus",
       },
     ],
     relicManifestations: [
@@ -289,24 +323,36 @@ function catalogBuilderChecks(): void {
 
   const catalog = buildPublicRelicCatalog(source);
   assert(
-    catalog.length === 2 &&
-      catalog.some((entry) => entry.relicId === 1) &&
-      catalog.some((entry) => entry.relicId === 4),
+    catalog.entries.length === 2 &&
+      catalog.entries.some((entry) => entry.relicId === 1) &&
+      catalog.entries.some((entry) => entry.relicId === 4),
     "excludes Gold families missing a tier and Cursed families missing Cursed",
   );
-  const goldFamily = catalog.find((entry) => entry.relicId === 1)!;
+  const goldFamily = catalog.entries.find((entry) => entry.relicId === 1)!;
   assert(
     goldFamily.variants.Silver?.manifestations.length === 1 &&
       goldFamily.variants.Silver?.manifestations[0]?.valueScalar === 0.5 &&
       goldFamily.variants.Gold?.manifestations[0]?.valueScalar === 1,
     "keeps Silver/Gold rows separate and drops ignored rows",
   );
-  const cursedFamily = catalog.find((entry) => entry.relicId === 4)!;
+  assert(
+    goldFamily.relicSetId === 1,
+    "carries the relic set membership on each family",
+  );
+  const cursedFamily = catalog.entries.find((entry) => entry.relicId === 4)!;
   assert(
     cursedFamily.variants.Cursed?.manifestations[0]?.valueScalar === 2 &&
       cursedFamily.variants.Silver == null &&
       cursedFamily.variants.Gold == null,
     "Cursed family owns only its Cursed variant",
+  );
+  assert(
+    catalog.sets.length === 1 &&
+      catalog.sets[0]?.name === "Test Set" &&
+      catalog.sets[0]?.bonuses.length === 2 &&
+      catalog.sets[0]?.bonuses[0]?.relicRequirement === 3 &&
+      catalog.sets[0]?.bonuses[1]?.relicRequirement === 6,
+    "builds set definitions with 3/6 bonus rows keyed by requirement",
   );
 }
 
@@ -378,6 +424,8 @@ async function main(): Promise<void> {
     fullCatalog.defaultInteractions,
     fullCatalog.copyProviderMembers,
     fullCatalog.relics,
+    fullCatalog.relicSets,
+    fullCatalog.relicSetManifestations,
     fullCatalog.relicManifestations,
   ];
   const fullRows = fullCatalogArrays.reduce(
@@ -457,7 +505,7 @@ async function main(): Promise<void> {
     "loadPublicRelicCatalog rows match previous combined path",
   );
   assert(
-    actualCatalog.every((entry) =>
+    actualCatalog.entries.every((entry) =>
       entry.tier === "Gold"
         ? entry.variants.Silver != null && entry.variants.Gold != null
         : entry.tier === "Cursed"
@@ -466,17 +514,23 @@ async function main(): Promise<void> {
     ),
     "live catalog carries complete tier variants (including projected tier)",
   );
-  const silverFamilies = actualCatalog.filter(
+  assert(
+    actualCatalog.entries.every(
+      (entry) => entry.relicSetId != null,
+    ) && actualCatalog.sets.length === 16,
+    "live catalog carries 16 relic sets and set membership for every family",
+  );
+  const silverFamilies = actualCatalog.entries.filter(
     (entry) => entry.variants.Silver != null,
   ).length;
-  const goldFamilies = actualCatalog.filter(
+  const goldFamilies = actualCatalog.entries.filter(
     (entry) => entry.variants.Gold != null,
   ).length;
-  const cursedFamilies = actualCatalog.filter(
+  const cursedFamilies = actualCatalog.entries.filter(
     (entry) => entry.variants.Cursed != null,
   ).length;
   console.log(
-    `  catalog: ${actualCatalog.length} entries (${silverFamilies} Silver / ${goldFamilies} Gold / ${cursedFamilies} Cursed variants) / ${Math.round(bytesOf(actualCatalog) / 1024)} KB serialized (${tCatalogMs.toFixed(1)} ms incl. network)`,
+    `  catalog: ${actualCatalog.entries.length} entries (${silverFamilies} Silver / ${goldFamilies} Gold / ${cursedFamilies} Cursed variants), ${actualCatalog.sets.length} sets / ${Math.round(bytesOf(actualCatalog) / 1024)} KB serialized (${tCatalogMs.toFixed(1)} ms incl. network)`,
   );
 
   console.log("\n4) Page supportedAwakenerIds parity");

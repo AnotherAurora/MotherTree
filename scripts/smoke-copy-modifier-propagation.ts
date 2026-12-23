@@ -52,6 +52,8 @@ const TABLES: PublicReadTable[] = [
   "tag_default_interaction",
   "copy_provider_group_member",
   "relic",
+  "relic_set",
+  "relic_set_tag_manifestation",
   "relic_tag_manifestation",
 ];
 
@@ -84,6 +86,8 @@ async function loadCatalog(): Promise<PublicTeamCatalog> {
     defaultInteractions: byTable.get("tag_default_interaction")!,
     copyProviderMembers: byTable.get("copy_provider_group_member")!,
     relics: byTable.get("relic")!,
+    relicSets: byTable.get("relic_set")!,
+    relicSetManifestations: byTable.get("relic_set_tag_manifestation")!,
     relicManifestations: byTable.get("relic_tag_manifestation")!,
   } as unknown as PublicTeamCatalog;
 }
@@ -113,7 +117,9 @@ function evaluate(
   slots[0].awakenerId = awakener.id;
   slots[0].awakenerEnlightenment = 0;
   const base = buildPublicTeamData({ slots, posseId: null }, setup.catalog);
-  const byName = new Map(setup.relicCatalog.map((entry) => [entry.name, entry]));
+  const byName = new Map(
+    setup.relicCatalog.entries.map((entry) => [entry.name, entry]),
+  );
   const relicRows = relics.flatMap((relic) => {
     const entry = byName.get(relic.name);
     if (!entry) throw new Error(`Missing relic: ${relic.name}`);

@@ -9,7 +9,7 @@ import {
   computeRelicCandidateStructure,
   computeRelicRanking,
   createRelicRankingContext,
-  relicValueInputsKey,
+  relicRankingOutputsKey,
   type RelicCandidate,
   type RelicRankingResult,
   type RelicRankingRow,
@@ -33,8 +33,9 @@ import {
 } from "@/lib/path-carver/relic-negligible";
 import {
   groupRelicCandidatesByEffect,
-  type RelicCatalogEntry,
+  type RelicCatalog,
 } from "@/lib/path-carver/relic-manifestations";
+import type { ManifestationApplyContext } from "@/lib/path-carver/manifestation-apply";
 import type { TeamData } from "@/lib/team-data/types";
 import type {
   RelicRankingInputs,
@@ -44,7 +45,7 @@ import type {
 
 type UseRelicRankingArgs = {
   teamData: TeamData | null;
-  relicCatalog: RelicCatalogEntry[] | null;
+  relicCatalog: RelicCatalog | null;
   damageDealerAwakenerIds: readonly number[];
   holdings: readonly RelicHolding[];
   accountLevel: number;
@@ -70,7 +71,7 @@ type UseRelicRankingArgs = {
 /** Identity of the team + holdings + inputs a ranking was computed for. */
 type RequestContext = {
   teamData: TeamData;
-  relicCatalog: RelicCatalogEntry[];
+  relicCatalog: RelicCatalog;
   damageDealerAwakenerIds: readonly number[];
   holdingsKey: string;
   inputsKey: string;
@@ -86,6 +87,7 @@ type RankingOutcome = {
 type SweepPlan = {
   generation: number;
   context: RequestContext;
+  applyContext: ManifestationApplyContext;
   holdings: readonly RelicHolding[];
   inputs: RelicRankingInputs;
   outputsKey: string;
@@ -360,7 +362,10 @@ export function useRelicRanking({
         );
       if (!matchesEligible) {
         const byRelicId = new Map(
-          plan.context.relicCatalog.map((entry) => [entry.relicId, entry]),
+          plan.context.relicCatalog.entries.map((entry) => [
+            entry.relicId,
+            entry,
+          ]),
         );
         plan.eligible = message.eligibleCandidates
           .map((ref) => {
@@ -369,7 +374,15 @@ export function useRelicRanking({
             return buildRelicCandidate(entry, plan.holdings, ref);
           })
           .filter((candidate): candidate is RelicCandidate => candidate != null);
-        const groups = groupRelicCandidatesByEffect(plan.eligible, plan.inputs);
+        const groups = groupRelicCandidatesByEffect(
+          plan.eligible,
+          plan.inputs,
+          {
+            catalog: plan.context.relicCatalog,
+            applyContext: plan.applyContext,
+            holdings: plan.holdings,
+          },
+        );
         plan.groupSizeByKey = groups.sizeOf;
         plan.representativeOf = groups.representativeOf;
         plan.membersByRepresentative = groups.membersByRepresentative;
@@ -433,20 +446,29 @@ export function useRelicRanking({
       const { teamData, relicCatalog, damageDealerAwakenerIds } = context;
       const normalizedHoldings = sortRelicHoldings(sweepHoldings);
       const generation = ++generationRef.current;
-      const outputsKey = relicValueInputsKey(inputs);
+      const outputsKey = relicRankingOutputsKey(inputs, relicCatalog);
       const { applyContext } = createRelicRankingContext(
         teamData,
         damageDealerAwakenerIds,
       );
+      const groupingContext = {
+        catalog: relicCatalog,
+        applyContext,
+        holdings: normalizedHoldings,
+      };
       const eligible = computeEligibleRelicCandidates(
         applyContext,
-        relicCatalog,
+        relicCatalog.entries,
         normalizedHoldings,
       );
 
       // No damage dealer ⇒ nothing to calculate; zero baseline, blank impact.
       if (damageDealerAwakenerIds.length === 0) {
-        const groups = groupRelicCandidatesByEffect(eligible, inputs);
+        const groups = groupRelicCandidatesByEffect(
+          eligible,
+          inputs,
+          groupingContext,
+        );
         setOutcome({
           context,
           result: {
@@ -471,7 +493,11 @@ export function useRelicRanking({
         return;
       }
 
-      const groups = groupRelicCandidatesByEffect(eligible, inputs);
+      const groups = groupRelicCandidatesByEffect(
+        eligible,
+        inputs,
+        groupingContext,
+      );
       // Candidates whose known impact is at/below the threshold are skipped:
       // they are neither seeded from cache nor sent to the workers.
       const skippedKeys = new Set<string>();
@@ -517,6 +543,7 @@ export function useRelicRanking({
       const plan: SweepPlan = {
         generation,
         context,
+        applyContext,
         holdings: normalizedHoldings,
         inputs,
         outputsKey,

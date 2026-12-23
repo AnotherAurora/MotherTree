@@ -44,6 +44,8 @@ const TABLES: PublicReadTable[] = [
   "tag_default_interaction",
   "copy_provider_group_member",
   "relic",
+  "relic_set",
+  "relic_set_tag_manifestation",
   "relic_tag_manifestation",
 ];
 
@@ -76,6 +78,8 @@ async function loadCatalog(): Promise<PublicTeamCatalog> {
     defaultInteractions: byTable.get("tag_default_interaction")!,
     copyProviderMembers: byTable.get("copy_provider_group_member")!,
     relics: byTable.get("relic")!,
+    relicSets: byTable.get("relic_set")!,
+    relicSetManifestations: byTable.get("relic_set_tag_manifestation")!,
     relicManifestations: byTable.get("relic_tag_manifestation")!,
   } as unknown as PublicTeamCatalog;
 }
@@ -129,7 +133,7 @@ async function main(): Promise<void> {
   const relicCatalog = buildPublicRelicCatalog(catalog);
   const damageDealerAwakenerIds = awakeners.map((a) => a.id);
   const inputs = { accountLevel: 50, ownedPosseCount: 50, hsr: false };
-  const eligible = relicCatalog.filter((entry) => entry.isDamage);
+  const eligible = relicCatalog.entries.filter((entry) => entry.isDamage);
 
   const ranking = computeRelicRanking({
     teamData,

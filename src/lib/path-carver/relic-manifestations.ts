@@ -1,5 +1,15 @@
 import type { RelicTier } from "@/lib/assets/relic-tier-backgrounds";
 import {
+  realmRequirementMet,
+  type ManifestationApplyContext,
+} from "@/lib/path-carver/manifestation-apply";
+import {
+  applyRelicCandidate,
+  relicTierPoints,
+  sortRelicHoldings,
+  type RelicHolding,
+} from "@/lib/path-carver/relic-holdings";
+import {
   resolveRelicValueScalar,
   type RelicArgKind,
   type RelicBaseFormula,
@@ -15,7 +25,7 @@ import {
 
 /** One `relic_tag_manifestation` row reduced to the fields the engine needs. */
 export type RelicRtmRow = {
-  /** `relic_tag_manifestation.id`. */
+  /** `relic_tag_manifestation.id` / `relic_set_tag_manifestation.id`. */
   id: number;
   tagId: number;
   tagName: string;
@@ -38,6 +48,7 @@ export type RelicRtmRow = {
    * Display-only: the engine consumes the raw scalar unchanged.
    */
   isPercent: boolean;
+  metadata?: string | null;
 };
 
 /** One tier variant owned by a relic family. */
@@ -55,7 +66,31 @@ export type RelicCatalogEntry = {
   requiredRealmId: number | null;
   requiredRealmId2: number | null;
   isDamage: boolean;
+  /** Relic Set membership (latest SKeyDB `setMemberships`). */
+  relicSetId: number | null;
   variants: Partial<Record<RelicTier, RelicTierVariant>>;
+};
+
+/** One breakpoint bonus owned by a Relic Set (e.g. 3 or 6 points). */
+export type RelicSetBonus = {
+  relicRequirement: number;
+  manifestations: RelicRtmRow[];
+};
+
+/** One relic set with its gating and breakpoint rows. */
+export type RelicSetDefinition = {
+  setId: number;
+  name: string;
+  isDamage: boolean;
+  requiredRealmId: number | null;
+  requiredRealmId2: number | null;
+  bonuses: RelicSetBonus[];
+};
+
+/** Extended public relic catalog: families + Relic Set definitions. */
+export type RelicCatalog = {
+  entries: RelicCatalogEntry[];
+  sets: RelicSetDefinition[];
 };
 
 export type RelicValueInputs = {
@@ -64,6 +99,17 @@ export type RelicValueInputs = {
   /** Doubles the resolved value of `computed` relic rows; `fixed` rows are unaffected. */
   hsr: boolean;
 };
+
+/**
+ * Set-row manifestation ids live in a positive band well above DB row ids so
+ * they never collide with `relic_tag_manifestation.id` or the negative
+ * synthetic-id bands used by the engine.
+ */
+export const RELIC_SET_MANIFESTATION_ID_OFFSET = 9_000_000;
+
+export function relicSetManifestationId(rowId: number): number {
+  return RELIC_SET_MANIFESTATION_ID_OFFSET + rowId;
+}
 
 export function getRelicTierVariant(
   entry: RelicCatalogEntry,
@@ -100,50 +146,326 @@ export function buildRelicManifestations(
 ): Manifestation[] {
   const variant = getRelicTierVariant(entry, tier);
   if (!variant) return [];
-  const rows: Manifestation[] = [];
-  for (const row of variant.manifestations) {
-    const perTrigger = resolveRelicValueScalar({
-      kind: row.kind,
-      baseFormula: row.baseFormula,
-      valueScalar: row.valueScalar,
-      accountLevel: inputs.accountLevel,
-      ownedPosseCount: inputs.ownedPosseCount,
-      hsr: inputs.hsr,
-    });
-    const instanceCount = row.instanceCount ?? 1;
-    rows.push({
+  return variant.manifestations.map((row) =>
+    buildRelicManifestationRow(row, {
       id: row.id,
-      sourceKind: "relic",
-      awakenerId: null,
-      slotIndex: null,
-      sourceName: entry.name,
-      tagId: row.tagId,
-      tagName: row.tagName,
-      triggerCondition: row.triggerCondition,
-      valueScalar: perTrigger * instanceCount,
-      ...DEFAULT_COPY_INSTANCE_FIELDS,
-      instanceCount: 1,
-      dependencyStat: row.dependencyStat,
-      sourceType: null,
-      targetType: row.targetType,
-      buffTargetTypeRestriction: null,
-      metadata: null,
-      isAccumulating: row.isAccumulating,
-      requiredEnlightenment: null,
-      requiredAwakenerId: null,
-      requiredAwakenerName: null,
-      requiredRealm: null,
-      requiredRealm2: null,
+      name: entry.name,
       requiredRealmId: entry.requiredRealmId,
       requiredRealmId2: entry.requiredRealmId2,
-      replacesManifestationId: null,
-      interactionOverrides: [],
-      isBaseStatTransfer: false,
-      isCreatedBase: false,
-      ...NON_REALM_MANIFESTATION_FIELDS,
-    });
+      inputs,
+    }),
+  );
+}
+
+function buildRelicManifestationRow(
+  row: RelicRtmRow,
+  options: {
+    id: number;
+    name: string;
+    requiredRealmId: number | null;
+    requiredRealmId2: number | null;
+    inputs: RelicValueInputs;
+  },
+): Manifestation {
+  const perTrigger = resolveRelicValueScalar({
+    kind: row.kind,
+    baseFormula: row.baseFormula,
+    valueScalar: row.valueScalar,
+    accountLevel: options.inputs.accountLevel,
+    ownedPosseCount: options.inputs.ownedPosseCount,
+    hsr: options.inputs.hsr,
+  });
+  const instanceCount = row.instanceCount ?? 1;
+  return {
+    id: options.id,
+    sourceKind: "relic",
+    awakenerId: null,
+    slotIndex: null,
+    sourceName: options.name,
+    tagId: row.tagId,
+    tagName: row.tagName,
+    triggerCondition: row.triggerCondition,
+    valueScalar: perTrigger * instanceCount,
+    ...DEFAULT_COPY_INSTANCE_FIELDS,
+    instanceCount: 1,
+    dependencyStat: row.dependencyStat,
+    sourceType: null,
+    targetType: row.targetType,
+    buffTargetTypeRestriction: null,
+    metadata: row.metadata ?? null,
+    isAccumulating: row.isAccumulating,
+    requiredEnlightenment: null,
+    requiredAwakenerId: null,
+    requiredAwakenerName: null,
+    requiredRealm: null,
+    requiredRealm2: null,
+    requiredRealmId: options.requiredRealmId,
+    requiredRealmId2: options.requiredRealmId2,
+    replacesManifestationId: null,
+    interactionOverrides: [],
+    isBaseStatTransfer: false,
+    isCreatedBase: false,
+    ...NON_REALM_MANIFESTATION_FIELDS,
+  };
+}
+
+export function relicRealmGateMet(
+  entry: Pick<RelicCatalogEntry, "requiredRealmId" | "requiredRealmId2">,
+  applyContext: ManifestationApplyContext,
+): boolean {
+  if (
+    entry.requiredRealmId != null &&
+    !realmRequirementMet(entry.requiredRealmId, applyContext)
+  ) {
+    return false;
+  }
+  if (
+    entry.requiredRealmId2 != null &&
+    !realmRequirementMet(entry.requiredRealmId2, applyContext)
+  ) {
+    return false;
+  }
+  return true;
+}
+
+export function relicSetRealmGateMet(
+  set: Pick<RelicSetDefinition, "requiredRealmId" | "requiredRealmId2">,
+  applyContext: ManifestationApplyContext,
+): boolean {
+  if (
+    set.requiredRealmId != null &&
+    !realmRequirementMet(set.requiredRealmId, applyContext)
+  ) {
+    return false;
+  }
+  if (
+    set.requiredRealmId2 != null &&
+    !realmRequirementMet(set.requiredRealmId2, applyContext)
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Set points contributed by held relics: each held relic valid under its own
+ * realm gate adds Silver=1, Gold=2, Cursed=2 to its catalog set membership.
+ */
+export function relicSetPointsForHoldings(
+  catalog: Pick<RelicCatalog, "entries">,
+  holdings: readonly RelicHolding[],
+  applyContext: ManifestationApplyContext,
+): Map<number, number> {
+  const entriesById = new Map(
+    catalog.entries.map((entry) => [entry.relicId, entry]),
+  );
+  const points = new Map<number, number>();
+  for (const holding of sortRelicHoldings(holdings)) {
+    const entry = entriesById.get(holding.relicId);
+    if (entry == null || entry.relicSetId == null) continue;
+    if (!relicRealmGateMet(entry, applyContext)) continue;
+    points.set(
+      entry.relicSetId,
+      (points.get(entry.relicSetId) ?? 0) + relicTierPoints(holding.tier),
+    );
+  }
+  return points;
+}
+
+/**
+ * Pick the exact highest reached requirement <= points. This deliberately does
+ * not merge or fall back: once 6 is reached its rows replace the 3-point rows
+ * (even if the 6-point bonus has no representable rows yet).
+ */
+export function selectRelicSetBonus(
+  set: RelicSetDefinition,
+  points: number,
+): RelicSetBonus | null {
+  let selected: RelicSetBonus | null = null;
+  for (const bonus of set.bonuses) {
+    if (bonus.relicRequirement > points) continue;
+    if (
+      selected == null ||
+      bonus.relicRequirement > selected.relicRequirement
+    ) {
+      selected = bonus;
+    }
+  }
+  return selected;
+}
+
+export function buildRelicSetBonusManifestations(
+  set: RelicSetDefinition,
+  bonus: RelicSetBonus,
+  inputs: RelicValueInputs,
+): Manifestation[] {
+  return bonus.manifestations.map((row) =>
+    buildRelicManifestationRow(row, {
+      id: relicSetManifestationId(row.id),
+      name: set.name,
+      requiredRealmId: set.requiredRealmId,
+      requiredRealmId2: set.requiredRealmId2,
+      inputs,
+    }),
+  );
+}
+
+export function isRelicSetEffectEnabled(
+  set: Pick<RelicSetDefinition, "isDamage" | "requiredRealmId" | "requiredRealmId2">,
+  applyContext: ManifestationApplyContext,
+): boolean {
+  return set.isDamage && relicSetRealmGateMet(set, applyContext);
+}
+
+/** Active set effect rows for the held relics (3-point replaced by 6-point). */
+export function buildActiveRelicSetManifestations(
+  catalog: RelicCatalog,
+  holdings: readonly RelicHolding[],
+  applyContext: ManifestationApplyContext,
+  inputs: RelicValueInputs,
+): Manifestation[] {
+  const points = relicSetPointsForHoldings(catalog, holdings, applyContext);
+  const rows: Manifestation[] = [];
+  for (const set of catalog.sets) {
+    if (!isRelicSetEffectEnabled(set, applyContext)) continue;
+    const setPoints = points.get(set.setId) ?? 0;
+    const bonus = selectRelicSetBonus(set, setPoints);
+    if (bonus == null) continue;
+    rows.push(...buildRelicSetBonusManifestations(set, bonus, inputs));
   }
   return rows;
+}
+
+export const RELIC_SET_BREAKPOINTS = [3, 6] as const;
+
+export type RelicSetSummary = {
+  setId: number;
+  name: string;
+  points: number;
+  /** Highest reached breakpoint (3 or 6), or null below 3 points. */
+  activeBreakpoint: 3 | 6 | null;
+  /** Next unreached breakpoint, or null once 6 is active. */
+  nextBreakpoint: 3 | 6 | null;
+  /** False when `is_damage = false` or the set's realm gate is not met. */
+  effectEnabled: boolean;
+};
+
+/** Active/near-active set summary for the picker UI (points > 0 only). */
+export function relicSetSummaries(
+  catalog: Pick<RelicCatalog, "entries" | "sets">,
+  holdings: readonly RelicHolding[],
+  applyContext: ManifestationApplyContext,
+): RelicSetSummary[] {
+  const pointsBySet = relicSetPointsForHoldings(
+    catalog,
+    holdings,
+    applyContext,
+  );
+  const summaries: RelicSetSummary[] = [];
+  for (const set of catalog.sets) {
+    const points = pointsBySet.get(set.setId) ?? 0;
+    if (points <= 0) continue;
+    const activeBreakpoint: 3 | 6 | null =
+      points >= 6 ? 6 : points >= 3 ? 3 : null;
+    const nextBreakpoint: 3 | 6 | null =
+      points < 3 ? 3 : points < 6 ? 6 : null;
+    summaries.push({
+      setId: set.setId,
+      name: set.name,
+      points,
+      activeBreakpoint,
+      nextBreakpoint,
+      effectEnabled: isRelicSetEffectEnabled(set, applyContext),
+    });
+  }
+  const rank = (summary: RelicSetSummary): number =>
+    summary.activeBreakpoint === 6
+      ? 2
+      : summary.activeBreakpoint === 3
+        ? 1
+        : 0;
+  summaries.sort((a, b) => {
+    const byRank = rank(b) - rank(a);
+    if (byRank !== 0) return byRank;
+    if (b.points !== a.points) return b.points - a.points;
+    return a.name.localeCompare(b.name);
+  });
+  return summaries;
+}
+
+export type RelicSetCandidateHint = {
+  setId: number;
+  setName: string;
+  kind: "unlock" | "upgrade";
+  requirement: 3 | 6;
+  /** Compact UI label, e.g. `Unlocks Supremacy 3-set`. */
+  text: string;
+};
+
+/**
+ * Set breakpoint hints for one candidate state transition, computed from the
+ * current holdings vs the candidate's resulting holdings.
+ */
+export function computeRelicSetCandidateHints(args: {
+  catalog: Pick<RelicCatalog, "entries" | "sets">;
+  applyContext: ManifestationApplyContext;
+  holdings: readonly RelicHolding[];
+  candidate: { relicId: number; tier: RelicTier };
+  beforePoints?: ReadonlyMap<number, number>;
+}): RelicSetCandidateHint[] {
+  const {
+    catalog,
+    applyContext,
+    holdings,
+    candidate,
+    beforePoints,
+  } = args;
+  const before =
+    beforePoints ?? relicSetPointsForHoldings(catalog, holdings, applyContext);
+  const after = relicSetPointsForHoldings(
+    catalog,
+    applyRelicCandidate(holdings, candidate),
+    applyContext,
+  );
+  const hints: RelicSetCandidateHint[] = [];
+  for (const set of catalog.sets) {
+    if (!isRelicSetEffectEnabled(set, applyContext)) continue;
+    const beforeValue = before.get(set.setId) ?? 0;
+    const afterValue = after.get(set.setId) ?? 0;
+    if (afterValue <= beforeValue) continue;
+    if (beforeValue < 6 && afterValue >= 6) {
+      const kind = beforeValue >= 3 ? "upgrade" : "unlock";
+      hints.push({
+        setId: set.setId,
+        setName: set.name,
+        kind,
+        requirement: 6,
+        text: `${kind === "upgrade" ? "Upgrades" : "Unlocks"} ${set.name} 6-set`,
+      });
+      continue;
+    }
+    if (beforeValue < 3 && afterValue >= 3) {
+      hints.push({
+        setId: set.setId,
+        setName: set.name,
+        kind: "unlock",
+        requirement: 3,
+        text: `Unlocks ${set.name} 3-set`,
+      });
+    }
+  }
+  return hints;
+}
+
+function manifestationEffectSignature(m: Manifestation): string {
+  return [
+    m.tagId,
+    m.triggerCondition ?? "",
+    m.valueScalar ?? "",
+    m.dependencyStat ?? "",
+    m.targetType ?? "",
+    m.isAccumulating ? 1 : 0,
+  ].join("\u0001");
 }
 
 /**
@@ -159,39 +481,91 @@ export function relicEffectSignature(
   tier: RelicTier,
   inputs: RelicValueInputs,
 ): string {
-  const parts = buildRelicManifestations(entry, tier, inputs).map((m) =>
-    [
-      m.tagId,
-      m.triggerCondition ?? "",
-      m.valueScalar ?? "",
-      m.dependencyStat ?? "",
-      m.targetType ?? "",
-      m.isAccumulating ? 1 : 0,
-    ].join("\u0001"),
+  const parts = buildRelicManifestations(entry, tier, inputs).map(
+    manifestationEffectSignature,
   );
   parts.sort();
   return parts.join("\u0002");
 }
 
+export type RelicEffectGroupingContext = {
+  catalog: RelicCatalog;
+  applyContext: ManifestationApplyContext;
+  holdings: readonly RelicHolding[];
+};
+
+function countSignatures(rows: readonly Manifestation[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    const signature = manifestationEffectSignature(row);
+    counts.set(signature, (counts.get(signature) ?? 0) + 1);
+  }
+  return counts;
+}
+
+function setEffectChangeSignature(
+  context: RelicEffectGroupingContext,
+  candidate: {
+    relicId: number;
+    tier: RelicTier;
+  },
+  inputs: RelicValueInputs,
+): string {
+  const beforeRows = buildActiveRelicSetManifestations(
+    context.catalog,
+    context.holdings,
+    context.applyContext,
+    inputs,
+  );
+  const afterRows = buildActiveRelicSetManifestations(
+    context.catalog,
+    applyRelicCandidate(context.holdings, candidate),
+    context.applyContext,
+    inputs,
+  );
+  const beforeCounts = countSignatures(beforeRows);
+  const afterCounts = countSignatures(afterRows);
+  const removed: string[] = [];
+  const added: string[] = [];
+  for (const [signature, count] of beforeCounts) {
+    const diff = count - (afterCounts.get(signature) ?? 0);
+    for (let i = 0; i < diff; i += 1) removed.push(signature);
+  }
+  for (const [signature, count] of afterCounts) {
+    const diff = count - (beforeCounts.get(signature) ?? 0);
+    for (let i = 0; i < diff; i += 1) added.push(signature);
+  }
+  removed.sort();
+  added.sort();
+  return `${removed.join("\u0002")}\u0004${added.join("\u0002")}`;
+}
+
 /**
  * Signature of a candidate's complete change: manifestations removed (when
- * replacing a held tier) plus manifestations added. Unrelated upgrades that add
- * the same Gold rows are NOT grouped unless they also remove the same rows.
+ * replacing a held tier) plus manifestations added, plus the removed/added
+ * active Relic Set effects computed from before/after holdings. Unrelated
+ * upgrades that add the same Gold rows are NOT grouped unless they also remove
+ * the same rows and cause the same set transitions.
  */
 export function relicCandidateChangeSignature(
   candidate: {
+    relicId: number;
     entry: RelicCatalogEntry;
     tier: RelicTier;
     replacedTier: RelicTier | null;
   },
   inputs: RelicValueInputs,
+  context?: RelicEffectGroupingContext,
 ): string {
   const removed =
     candidate.replacedTier != null
       ? relicEffectSignature(candidate.entry, candidate.replacedTier, inputs)
       : "";
   const added = relicEffectSignature(candidate.entry, candidate.tier, inputs);
-  return `${removed}\u0003${added}`;
+  const setChange = context
+    ? setEffectChangeSignature(context, candidate, inputs)
+    : "";
+  return `${removed}\u0003${added}\u0003${setChange}`;
 }
 
 export type RelicEffectGroups = {
@@ -204,18 +578,21 @@ export type RelicEffectGroups = {
 };
 
 /**
- * Group candidates whose complete change (removed + added manifestations) is
- * identical. Only the first candidate becomes the representative; the engine
- * total is shared with members of that complete change.
+ * Group candidates whose complete change (removed + added manifestations,
+ * including Relic Set threshold changes) is identical. Only the first candidate
+ * becomes the representative; the engine total is shared with members of that
+ * complete change.
  */
 export function groupRelicCandidatesByEffect(
   candidates: readonly {
+    relicId?: number;
     entry: RelicCatalogEntry;
     tier: RelicTier;
     replacedTier: RelicTier | null;
     candidateKey: string;
   }[],
   inputs: RelicValueInputs,
+  context?: RelicEffectGroupingContext,
 ): RelicEffectGroups {
   const representativeOf = new Map<string, string>();
   const membersByRepresentative = new Map<string, string[]>();
@@ -223,7 +600,16 @@ export function groupRelicCandidatesByEffect(
   const representativeBySignature = new Map<string, string>();
 
   for (const candidate of candidates) {
-    const signature = relicCandidateChangeSignature(candidate, inputs);
+    const signature = relicCandidateChangeSignature(
+      {
+        relicId: candidate.relicId ?? candidate.entry.relicId,
+        entry: candidate.entry,
+        tier: candidate.tier,
+        replacedTier: candidate.replacedTier,
+      },
+      inputs,
+      context,
+    );
     let representativeKey = representativeBySignature.get(signature);
     if (representativeKey == null) {
       representativeKey = candidate.candidateKey;
@@ -241,28 +627,36 @@ export function groupRelicCandidatesByEffect(
 }
 
 /**
- * Ensure every tag referenced by the relic catalog exists in `tagsById`.
- * Public `tag` reads normally cover these; stubs guard against a missing row.
+ * Ensure every tag referenced by the relic catalog (relic rows + set bonus
+ * rows) exists in `tagsById`. Public `tag` reads normally cover these; stubs
+ * guard against a missing row.
  */
 export function ensureRelicTags(
   tagsById: Record<number, Tag>,
   entries: Iterable<RelicCatalogEntry>,
+  sets: Iterable<RelicSetDefinition> = [],
 ): void {
+  const ensure = (row: RelicRtmRow) => {
+    if (tagsById[row.tagId] == null) {
+      tagsById[row.tagId] = {
+        id: row.tagId,
+        tagName: row.tagName || `Missing.Tag.${row.tagId}`,
+        layer: null,
+        isPercent: false,
+        isAdditive: true,
+      };
+    }
+  };
   for (const entry of entries) {
     for (const tier of RELIC_TIER_DISPLAY_ORDER) {
       const variant = entry.variants[tier];
       if (!variant) continue;
-      for (const row of variant.manifestations) {
-        if (tagsById[row.tagId] == null) {
-          tagsById[row.tagId] = {
-            id: row.tagId,
-            tagName: row.tagName || `Missing.Tag.${row.tagId}`,
-            layer: null,
-            isPercent: false,
-            isAdditive: true,
-          };
-        }
-      }
+      for (const row of variant.manifestations) ensure(row);
+    }
+  }
+  for (const set of sets) {
+    for (const bonus of set.bonuses) {
+      for (const row of bonus.manifestations) ensure(row);
     }
   }
 }
@@ -276,6 +670,7 @@ export function groupRelicManifestations(
     requiredRealmId: number | null;
     requiredRealmId2: number | null;
     isDamage: boolean;
+    relicSetId?: number | null;
   }[],
   rows: readonly (RelicRtmRow & {
     relicId: number;
@@ -304,10 +699,12 @@ export function groupRelicManifestations(
   const result: RelicCatalogEntry[] = [];
   for (const entry of entries) {
     const byTier = rowsByRelicId.get(entry.relicId);
+    const relicSetId = entry.relicSetId ?? null;
     if (entry.tier === "Gold") {
       if (!byTier?.has("Silver") || !byTier.has("Gold")) continue;
       result.push({
         ...entry,
+        relicSetId,
         variants: {
           Silver: {
             tier: "Silver",
@@ -325,6 +722,7 @@ export function groupRelicManifestations(
       if (!byTier?.has("Cursed")) continue;
       result.push({
         ...entry,
+        relicSetId,
         variants: {
           Cursed: {
             tier: "Cursed",
@@ -335,4 +733,51 @@ export function groupRelicManifestations(
     }
   }
   return result;
+}
+
+/** Group flat `relic_set_tag_manifestation` rows into set bonus definitions. */
+export function groupRelicSetManifestations(
+  sets: readonly {
+    setId: number;
+    name: string;
+    isDamage: boolean;
+    requiredRealmId: number | null;
+    requiredRealmId2: number | null;
+  }[],
+  rows: readonly (RelicRtmRow & {
+    relicSetId: number;
+    relicRequirement: number;
+    isIgnored?: boolean;
+  })[],
+): RelicSetDefinition[] {
+  const rowsBySetId = new Map<number, Map<number, RelicRtmRow[]>>();
+  for (const row of rows) {
+    const { relicSetId, relicRequirement, isIgnored, ...rtmRow } = row;
+    let byRequirement = rowsBySetId.get(relicSetId);
+    if (!byRequirement) {
+      byRequirement = new Map();
+      rowsBySetId.set(relicSetId, byRequirement);
+    }
+    let list = byRequirement.get(relicRequirement);
+    if (!list) {
+      list = [];
+      byRequirement.set(relicRequirement, list);
+    }
+    if (!isIgnored) list.push(rtmRow);
+  }
+  return sets.map((set) => {
+    const byRequirement = rowsBySetId.get(set.setId);
+    const bonuses: RelicSetBonus[] = [];
+    if (byRequirement) {
+      for (const requirement of [...byRequirement.keys()].sort(
+        (left, right) => left - right,
+      )) {
+        bonuses.push({
+          relicRequirement: requirement,
+          manifestations: byRequirement.get(requirement) ?? [],
+        });
+      }
+    }
+    return { ...set, bonuses };
+  });
 }

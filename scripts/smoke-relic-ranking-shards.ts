@@ -27,7 +27,7 @@ import {
   type RelicHolding,
 } from "../src/lib/path-carver/relic-holdings";
 import type {
-  RelicCatalogEntry,
+  RelicCatalog,
   RelicValueInputs,
 } from "../src/lib/path-carver/relic-manifestations";
 import {
@@ -65,6 +65,8 @@ const TABLES: PublicReadTable[] = [
   "tag_default_interaction",
   "copy_provider_group_member",
   "relic",
+  "relic_set",
+  "relic_set_tag_manifestation",
   "relic_tag_manifestation",
 ];
 
@@ -97,6 +99,8 @@ async function loadCatalog(): Promise<PublicTeamCatalog> {
     defaultInteractions: byTable.get("tag_default_interaction")!,
     copyProviderMembers: byTable.get("copy_provider_group_member")!,
     relics: byTable.get("relic")!,
+    relicSets: byTable.get("relic_set")!,
+    relicSetManifestations: byTable.get("relic_set_tag_manifestation")!,
     relicManifestations: byTable.get("relic_tag_manifestation")!,
   } as unknown as PublicTeamCatalog;
 }
@@ -104,7 +108,7 @@ async function loadCatalog(): Promise<PublicTeamCatalog> {
 type SweepArgs = {
   teamData: TeamData;
   damageDealerAwakenerIds: number[];
-  relicCatalog: RelicCatalogEntry[];
+  relicCatalog: RelicCatalog;
   holdings: RelicHolding[];
   inputs: RelicValueInputs;
 };
@@ -120,7 +124,7 @@ function referenceRows(
   );
   const eligible = computeEligibleRelicCandidates(
     applyContext,
-    relicCatalog,
+    relicCatalog.entries,
     args.holdings,
   );
   const result = computeRelicCandidateTotals({
@@ -150,7 +154,7 @@ function shardedRows(
   );
   const eligible = computeEligibleRelicCandidates(
     applyContext,
-    relicCatalog,
+    relicCatalog.entries,
     args.holdings,
   );
   const eligibleCandidates = eligible.map(candidateRefOf);
@@ -265,7 +269,7 @@ async function main(): Promise<void> {
 
   const unowned = computeEligibleRelicCandidates(
     applyContext,
-    relicCatalog,
+    relicCatalog.entries,
     [],
   );
   assert(unowned.length > 0, "expected at least one eligible candidate");
@@ -316,7 +320,7 @@ async function main(): Promise<void> {
   for (const scenario of scenarios) {
     const eligible = computeEligibleRelicCandidates(
       applyContext,
-      relicCatalog,
+      relicCatalog.entries,
       scenario.holdings,
     );
     const candidates = eligible.slice(0, CANDIDATE_LIMIT);
@@ -351,13 +355,17 @@ async function main(): Promise<void> {
       candidates.map((candidate) => [candidate.entry.relicId, candidate.entry]),
     );
     const catalogById = new Map(
-      relicCatalog.map((entry) => [entry.relicId, entry]),
+      relicCatalog.entries.map((entry) => [entry.relicId, entry]),
     );
     for (const holding of scenario.holdings) {
       const heldEntry = catalogById.get(holding.relicId);
       if (heldEntry) miniCatalogById.set(heldEntry.relicId, heldEntry);
     }
-    const miniCatalog = [...miniCatalogById.values()];
+    const miniEntries = [...miniCatalogById.values()];
+    const miniCatalog: RelicCatalog = {
+      entries: miniEntries,
+      sets: relicCatalog.sets,
+    };
     const sequential = computeRelicRanking({
       teamData,
       damageDealerAwakenerIds,

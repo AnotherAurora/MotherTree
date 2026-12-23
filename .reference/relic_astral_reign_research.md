@@ -3536,3 +3536,61 @@ Args:
 - A relic update would likely add an analogous `relic_tag_manifestation` (or dedicated relic/variant) table plus tag/interaction rows, following the same verified/pending pattern used by the Kit Reader.
 - Each row here maps cleanly to one variant: source key `relic-####` + `relic-variant-####`, name, category/tier, and effect text. Preserve `descriptionTemplate` verbatim and store `descriptionArgs` as structured metadata rather than flattening computed formulas.
 - Decide per MotherTree convention whether effect text is stored as raw template + args or rendered prose. This file preserves the raw form.
+
+## Relic Sets (latest SKeyDB main)
+
+Verified against `dansa/SKeyDB` main commit `299ed705c2945bb8a625a5dfb70ffa6077da7142` (`src/data/public-v3/indexes/relic-sets.json` and each record's in-scope Gold/Cursed variant `setMemberships`). The 16 set IDs and memberships are unchanged from the research pin `c8c05ed07db583ab1dbc9930080236a9799c9c20`; only the display names below changed:
+
+- `relic-set-dominion-damage` → **Supremacy**
+- `relic-set-dominion-rouse` → **Dominion**
+- `relic-set-insight` → **Discernment**
+
+Every in-scope relic belongs to exactly one set. Holding a Silver variant contributes **1** point, Gold **2**, Cursed **2**. A set's 3-point effect activates at 3+ points; its 6-point effect replaces (does not stack with) the 3-point effect once 6 points are reached.
+
+### Set bonuses
+
+| Sort | Set ID | Display name | 3-point bonus | 6-point bonus |
+| --- | --- | --- | --- | --- |
+| 1 | `relic-set-origin` | Origin | Hand Limit +1. At turn start, 33% chance to add 1 `{derived:Insight}` into hand. | Hand Limit +3. At turn start, add 1 `{derived:Insight}` into hand. |
+| 2 | `relic-set-dominion-damage` | Supremacy | DMG Amplification +35%. | DMG Amplification +100%. |
+| 3 | `relic-set-potential` | Potential | After using `{Keyflare Rouse}` for the first time each battle, place 1 `{derived:Silver Key Dawn}` into your Hand. | After using `{Keyflare Rouse}` for the first 3 times each battle, place 1 `{derived:Silver Key Dawn}` into your Hand. |
+| 4 | `relic-set-dominion-rouse` | Dominion | The first `{Gnosis Rouse}` each battle grants the corresponding Awakener's next Exalt this turn `{Ascension}`. | The first 3 `{Gnosis Rouse}` uses each battle grant the corresponding Awakener's next Exalt this turn `{Ascension}`. |
+| 5 | `relic-set-execution` | Execution | At turn start, gain `[Arg1]` `{STR}` (`computed`, `esotericResearchDepth`, multiplier `0.03125`). | At turn start, gain `[Arg1]` `{STR}` (`computed`, `esotericResearchDepth`, multiplier `0.09375`). |
+| 6 | `relic-set-corrosion` | Corrosion | Fixed `{Poison}` dealt by all Awakeners and Relics is increased by 10%, and they can inflict `{Poison}` equal to 2% of the Active DMG and `{Fixed DMG}` dealt. | Fixed `{Poison}` dealt by all Awakeners and Relics is increased by 30%, and they can inflict `{Poison}` equal to 6% of the Active DMG and `{Fixed DMG}` dealt. |
+| 7 | `relic-set-insight` | Discernment | Fixed `{Counter}` from all Awakeners and Relics is increased by 10%, and they can gain `{Counter}` equal to 1% of the Active DMG and `{Fixed DMG}` dealt. | Fixed `{Counter}` from all Awakeners and Relics is increased by 30%, and they can gain `{Counter}` equal to 3% of the Active DMG and `{Fixed DMG}` dealt. |
+| 8 | `relic-set-apoptosis` | Apoptosis | Final DMG dealt by all Awakeners is increased by 10%. | Final DMG dealt by all Awakeners is increased by 30%. |
+| 9 | `relic-set-blood-sacrifice` | Blood Sacrifice | After the turn starts, the Awakener with the lowest Aliemus gains 15 Aliemus. | After the turn begins, the Awakener with the lowest Aliemus gains 50 Aliemus. |
+| 10 | `relic-set-argent` | Argent | The first Posse each turn has a 33% chance to take effect 1 additional time. | The first Posse each turn takes effect 1 additional time. |
+| 11 | `relic-set-overflow` | Overflow | Realm Mastery +100. | Realm Mastery +300. |
+| 12 | `relic-set-confluence` | Confluence | Realm Mastery +100. | Realm Mastery +300. |
+| 13 | `relic-set-intertwine` | Intertwine | Realm Mastery +100. | Realm Mastery +300. |
+| 14 | `relic-set-ultra` | Ultra | After entering an `{Ultra Round}`, the next Command Card you play takes effect twice. | After entering an `{Ultra Round}`, the next 3 Command Cards you play take effect twice. |
+| 15 | `relic-set-caro` | Caro | The first 2 times `{overlay:Devour}` is triggered each turn, refund 15% of maximum `{Embryo Fusion}`. | The first 2 times `{overlay:Devour}` is triggered each turn, refund 50% of maximum `{Embryo Fusion}`. |
+| 16 | `relic-set-aequor` | Aequor | Tentacle DMG dealt by all Awakeners increases by 10%. At turn start, gain 2 stacks of `{Tentacle Gathering}`. | Tentacle DMG dealt by all Awakeners increases by 30%. At turn start, gain 6 stacks of `{Tentacle Gathering}`. |
+
+Execution resolved defaults at Account Lv 50 / ownedPosseCount 50: 3-point `ceil(490 × 1.67 × 0.03125) = 26`, 6-point `ceil(490 × 1.67 × 0.09375) = 77` (per trigger, `instance_count = 1`; HSR doubles computed rows after the ceil).
+
+### Relic membership by set
+
+- **Origin** (`relic-set-origin`): Blessed Blood, Easter Moment, Proto Battery, Tilted Scales, Trickster's Hat, True North Compass, Vitality Injection
+- **Supremacy** (`relic-set-dominion-damage`): Crimson Brooch, Eerie Hook, Nettle Vest, Neurotoxin, Serpent's Husk, Stellar Brew, Weeping Pipe
+- **Potential** (`relic-set-potential`): Brand-New Wallet, Fleeting Beauty, Laurel Cufflinks, Mind Engraving, Mythag Insignia, Preserved Butterfly, Voyager's Parasol
+- **Dominion** (`relic-set-dominion-rouse`): Celestial Astrolabe, Foreign Stamp Album, Forgotten Prelude, Jade Imprint, Our Home, Relic of the Past, Uncanny Salve
+- **Execution** (`relic-set-execution`): Filigree Agate, Highest Honor, Iron Lock, Omen Ritual Bird, Rusty Lancet, Silent Prelude, Tiny Music Box
+- **Corrosion** (`relic-set-corrosion`): Arcana Relic, Forgotten Loom, Hierophant's Staff, Other Tongue, Radium Jawbone, Rhind Papyrus, Salvific Limb
+- **Discernment** (`relic-set-insight`): Arcana Archive, Deceased's Chrono, Pathwalker's Remains, Putney Morning Post, Ritual Dagger, Safe Passage, Truth Unbound
+- **Apoptosis** (`relic-set-apoptosis`): Black Candle, Forsaken Blood, Kaleidoscope, Malignant Child, Mute Jukebox, Rite of Spring, Vision Corrector
+- **Blood Sacrifice** (`relic-set-blood-sacrifice`): Arcane Gloves, Differential Engine, Doctor's Case, Guardian Hand, Solar Disc, Veil of the Nameless Deity, Wailing Bell
+- **Argent** (`relic-set-argent`): Chronometric Device, Harford's Elixir, In Twilight, Lucky Rabbit's Paw, Nightmare Manifest, Prophet's Lamp, Silver Tongue
+- **Overflow** (`relic-set-overflow`): Candle Tears, Folded Route, Portable Faith, Sanguine Glory, Sinful Smelting, Spyglass, Sunken Artifact
+- **Confluence** (`relic-set-confluence`): Cabin Chronometer, Chronicle of Changes, Effective Vision, Hyperspectrum, Kindly Mineral, Swelling Chorus, Weathervane
+- **Intertwine** (`relic-set-intertwine`): Bird-Eating Spider, Blooming Hour, Causality, Crossed Shears, Lady Ian, Old Friend, Thought Shuttle
+- **Ultra** (`relic-set-ultra`): Alfonso's Artifact, Hyperstring Pocketwatch, Luminous Hourglass, Spatial Deflector, Swarm Mind, Time Scarab, Trigon Prism
+- **Caro** (`relic-set-caro`): Bloody Pebble, Dearest Babe, Gilded Reverie, Phantom Hand, Plague Record, Rusted Saw, Wriggling Cord
+- **Aequor** (`relic-set-aequor`): Chant of the Tides, Lemurian Delight, Nameless Appendage, Sacred Agony, Sparganum, Submersible Helm, Yellow Snail
+
+### MotherTree seed notes (migration `20261223140000_add_relic_sets.sql`)
+
+- `relic_set` seeded with latest display names; defaults `is_damage = true`, `required_realm1/2 = NULL` (editable later).
+- `relic.relic_set_id` backfilled from the authoritative map above; migration aborts if any relic remains unmapped before `SET NOT NULL`.
+- `relic_set_tag_manifestation` uses existing tags only. Representable clauses are seeded; abstract/unrepresentable clauses are omitted until reviewed directly in the DB (e.g. Dominion `{Ascension}`, Origin 33% Insight chance, Argent 33% Posse chance).

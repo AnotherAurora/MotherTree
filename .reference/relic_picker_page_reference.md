@@ -13,8 +13,8 @@
 Public (`(public)` route group, anon-readable) tool at `src/app/(public)/relic-picker/page.tsx`.
 
 1. Build a team exactly like Path Carver's Build step (4 slots, wheels, covenants, covenant sub-stat sets, posse, damage-dealer anchors) **without** Load / Next / Save. In-game team **Import** is kept.
-2. Run the full Path Carver calculation (see `.reference/simulator_calculation_pipeline_reference.md` §1; not a shortcut) and show **Total Damage**.
-3. Rank every eligible next state by **percent increase** to Total Damage. Gold families are offered Silver first, then Gold (replacing Silver; the percent is marginal over the current holdings), then leave the list; Cursed families add once and leave. Holdings are one `(relicId, tier)` per family.
+2. Run the full Path Carver calculation (see `.reference/simulator_calculation_pipeline_reference.md` §1; not a shortcut) and show **Total Damage**. Every relic belongs to one **Relic Set**; held relics earn set points (Silver 1 / Gold 2 / Cursed 2), and the set's active 3-point / 6-point effect rows are injected into the calculation (§4.1).
+3. Rank every eligible next state by **percent increase** to Total Damage. Gold families are offered Silver first, then Gold (replacing Silver; the percent is marginal over the current holdings), then leave the list; Cursed families add once and leave. Holdings are one `(relicId, tier)` per family. Candidate cards also show a compact set hint when the transition unlocks a 3-set or upgrades to a 6-set.
 
 Inputs:
 
@@ -37,7 +37,7 @@ Unsupported awakeners: an awakener with no `awakener_tag_manifestation` rows whe
 | Selection-scoped/catalog/name-map public loaders | `src/lib/public/relic-picker-loader.ts` |
 | Allowlisted → `TeamData` builder + option builders + relic catalog | `src/lib/public/relic-picker-data.ts` |
 | Relic computed-arg formula + account curve | `src/lib/path-carver/relic-research-curve.ts` |
-| Relic `Manifestation` injector + effect signature/grouping | `src/lib/path-carver/relic-manifestations.ts` |
+| Relic `Manifestation` injector + effect signature/grouping + Relic Set points/rows/summaries/hints | `src/lib/path-carver/relic-manifestations.ts` |
 | Pure tier holdings/transitions + tier-aware keys | `src/lib/path-carver/relic-holdings.ts` |
 | Negligible `(relicId, tier)` tracking helpers | `src/lib/path-carver/relic-negligible.ts` |
 | Baseline + per-candidate ranking (+ cache + complete-change grouping) | `src/lib/path-carver/relic-candidates.ts` |
@@ -55,13 +55,13 @@ Unsupported awakeners: an awakener with no `awakener_tag_manifestation` rows whe
 A truly public page cannot use `loadTeamData` / `getSimulatorGearOptions` (admin-gated, `createAdminClient`). Instead:
 
 - `loadPublicRelicPickerTeamData(selection)` validates the selection (max 4 slots, positive integer ids) before any read, then `loadPublicTeamCatalogForSelection` in `src/lib/public/relic-picker-loader.ts` uses selection-scoped reads via `fetchPublicTableQuery` (anon + RLS; projection/filters/pagination) plus the cached shared small tables (realm/RTM/tag/default interactions/copy groups/local interactions) to assemble only the needed `PublicTeamCatalog` subset. It returns `{ teamData }` (no relics, no relic catalog).
-- `loadPublicRelicCatalog()` is a separate action that reads only `relic`, `relic_tag_manifestation`, and referenced `tag` rows live from Supabase (fresh per page mount) and returns `RelicCatalogEntry[]`. Team edits do not resend the catalog; the client retries on catalog load error.
+- `loadPublicRelicCatalog()` is a separate action that reads only `relic`, `relic_set`, `relic_tag_manifestation`, `relic_set_tag_manifestation`, and referenced `tag` rows live from Supabase (fresh per page mount) and returns a `RelicCatalog = { entries, sets }` bundle. Team edits do not resend the catalog; the client retries on catalog load error.
 - `importTeamCodePublic(code)` validates code wrappers/length before any read, loads live id→name maps for only `awakener`/`wheel`/`covenant`/`posse`, and decodes with the bundled trimmed SKeyDB lineup catalogs generated at `SKEYDB_COMMIT` (`src/lib/team-import/generated/skeydb-lineup-catalogs.json`; no request-time GitHub fetch).
 - `buildPublicTeamData(selection, catalog)` maps those rows to the engine's `TeamData` (mirrors `src/lib/team-data/load-team-data.ts`, and `src/lib/public/solo-awakener-totals.ts` for the mapping style). Base team data never contains relics. `TeamData`/`Manifestation` field semantics are in `.reference/simulator_calculation_pipeline_reference.md` §2.
 - `buildPublicAwakenerOptions` / `buildPublicGearOptions` produce the exact shapes `BuildStep`/`AwakenerSlotRow` expect.
 - The client injects relics and runs the math locally (no per-pick server calls, no rate-limit pressure).
 
-Security: only tables/columns in `src/lib/public-read/allowlist.ts` are read. `covenant_stat_set` was added there (and granted to anon via a migration) because covenant sub-stat sets contribute base stats. Do not read arbitrary columns; expand the allowlist + RLS deliberately.
+Security: only tables/columns in `src/lib/public-read/allowlist.ts` are read. `covenant_stat_set` was added there (and granted to anon via a migration) because covenant sub-stat sets contribute base stats. `relic_set` and `relic_set_tag_manifestation` were added for Relic Sets (`relic.relic_set_id` is also in the `relic` projection); timestamps stay out of public projections. Do not read arbitrary columns; expand the allowlist + RLS deliberately.
 
 ---
 
@@ -83,9 +83,26 @@ Where this is wired:
 
 Relic rows are injected by `buildRelicManifestations`, which sets `requiredRealmId` from `relic.required_realm` so the whole relic gates as a unit. `dependency_stat` is passed through: `team_max_hp` scales off team Max HP; other stats would scale off an owner awakener (none for relics). No current relic rows use a non-`team_max_hp` dependency (the only one, Rusty Lancet, is soft-deleted). Dependency-scaling precision is in `.reference/simulator_calculation_pipeline_reference.md` §3.1.
 
-`relic_tag_manifestation.is_ignored` marks a negligible row. It is filtered in `buildPublicRelicCatalog` (allowlisted column), so ignored rows reach neither the engine nor the tooltip. A relic whose rows are **all** ignored stays eligible and ranks at `+0.00%`.
+`relic_tag_manifestation.is_ignored` marks a negligible row. It is filtered in `buildPublicRelicCatalog` (allowlisted column), so ignored rows reach neither the engine nor the tooltip. A relic whose rows are **all** ignored stays eligible and ranks at `+0.00%`. The same filter applies to `relic_set_tag_manifestation.is_ignored` set rows.
 
 `npm run smoke:relic-formula` asserts both "affects others" and "not affected" with a posse control.
+
+### 4.1 Relic Sets
+
+`relic_set` (`id`, `name` unique, `is_damage`, `required_realm1/2`) and `relic.relic_set_id` live in migration `20261223140000_add_relic_sets.sql`; the 16 sets use latest SKeyDB display names (Supremacy, Dominion, Discernment, …) and every relic is mapped from SKeyDB `setMemberships` (migration aborts if any relic is unmapped before `SET NOT NULL`). `relic_set_tag_manifestation` mirrors `relic_tag_manifestation` with `relic_set_id` + `relic_requirement` (3 / 6) replacing `relic_id` + `tier`; RLS/grant pattern is anon SELECT alive rows.
+
+Point/gating rules (pure helpers in `relic-manifestations.ts` / `relic-holdings.ts`):
+
+- **Points:** for each held relic that passes its own `required_realm1/2` gate via `realmRequirementMet`, add `Silver = 1`, `Gold = 2`, `Cursed = 2` to the set named by `entry.relicSetId`. A Gold upgrade adds +1; Cursed counts 2. Set points still accumulate even when `relic_set.is_damage = false` or the set's realm gate is unmet.
+- **Set effect gating:** `is_damage = false` or an unmet `relic_set.required_realm1/2` excludes that set's effect rows from the calculation.
+- **Replacement:** below 3 points no bonus; otherwise pick the exact highest `relic_requirement <= points` (so 6 replaces 3 and never stacks; a 6-point bonus with no representable rows does not fall back to 3).
+- **Row injection:** set rows resolve with the same `resolveRelicValueScalar` / per-trigger ceil × `instance_count` folding as relic rows (`buildActiveRelicSetManifestations`), use `sourceKind: "relic"`, `sourceName` = set name, realm ids from the set, and collision-safe ids `9_000_000 + row.id`. `relic_set_tag_manifestation.metadata` stores a short effect label/description.
+- **Seed omissions:** only representable clauses use existing MotherTree tags; abstract clauses are omitted until DB review (Dominion `{Ascension}`, Origin 33% Insight chance, Argent 33% Posse chance).
+
+UI:
+
+- **Set summary** panel (above Relic Impact) lists sets with `points > 0` sorted by active breakpoint then points then name: e.g. `Supremacy 4/6 · 3-set active`, `Supremacy 6 pts · 6-set active`; sets with disabled effects (`is_damage = false` or realm gate unmet) are marked `effect off`.
+- **Candidate hints** are computed from current vs candidate resulting holdings: crossing 3 points shows `Unlocks <Set> 3-set`; crossing 6 from ≥3 points shows `Upgrades <Set> 6-set`. Silver → Gold can cross a threshold (+1 point). Hints render under ranked/selectable/negligible cards and are included in the card title/aria-label. Sets with disabled effects emit no hints.
 
 ---
 
@@ -115,10 +132,12 @@ If you change the formula, update `relic-research-curve.ts` and the expected tab
 
 `computeRelicRanking` (in `relic-candidates.ts`):
 
-- Baseline = engine total for `teamData` + current tier-aware holdings (each held relic at its held tier only).
-- Each eligible candidate is evaluated as the team with its state advanced: unowned Gold → Silver added; held Silver → Gold replacing Silver (never both); Cursed → added. `percentIncrease` is always relative to the current baseline, so upgrades are true marginal effects over Silver.
-- `relic_tag_manifestation.tier` (`Silver`/`Gold`/`Cursed`) owns each variant's rows. Gold families require both Silver and Gold variants; Cursed requires only Cursed.
-- Candidates with identical complete changes (same removed + added resolved manifestations) are grouped (`relicCandidateChangeSignature` / `groupRelicCandidatesByEffect` in `relic-manifestations.ts`): only the representative is evaluated and its total is shared. Each ranked row carries `candidateKey`, `tier`, `replacedTier`, `groupSize`, and `representativeKey`. Upgrades adding the same Gold effect but replacing different Silver effects are never grouped.
+- Baseline = engine total for `teamData` + current tier-aware holdings (each held relic at its held tier only) + active set effect rows for the current holdings.
+- Each eligible candidate is evaluated as the team with its state advanced: unowned Gold → Silver added; held Silver → Gold replacing Silver (never both); Cursed → added, including active set effect rows for the resulting holdings. `percentIncrease` is always relative to the current baseline, so upgrades are true marginal effects over Silver.
+- `relic_tag_manifestation.tier` (`Silver`/`Gold`/`Cursed`) owns each variant's rows. Gold families require both Silver and Gold variants; Cursed requires only Cursed. Set rows live in `relic_set_tag_manifestation` keyed by `relic_requirement` (3 / 6) and are selected by §4.1.
+- Candidates with identical complete changes (same removed + added resolved manifestations **and** same removed + added active set manifestations from before/after holdings) are grouped (`relicCandidateChangeSignature` / `groupRelicCandidatesByEffect` in `relic-manifestations.ts`): only the representative is evaluated and its total is shared. Each ranked row carries `candidateKey`, `tier`, `replacedTier`, `groupSize`, and `representativeKey`. Upgrades adding the same Gold effect but replacing different Silver effects, or identical relic-row changes crossing different set thresholds, are never grouped.
+- Cache keys / `outputsKey` include `relicCatalogIdentity(catalog)` (entries + set definitions + set rows) via `relicRankingOutputsKey(inputs, catalog)` in addition to inputs + holdings, so set membership or set-row edits cannot serve stale totals.
+- The worker protocol `init` message carries the full `RelicCatalog` bundle (`entries` + `sets`); sharding/parallel parity (`smoke:relic-ranking-shards`) is unchanged.
 - Sorted by percent desc.
 
 ### 6.1 Why the sweep is expensive
@@ -130,8 +149,8 @@ The engine is **not** cheap per relic: `computeReviewTagTotals` walks the full i
 - Page ships only option lists; team `TeamData` is one cached anon action call per team/posse change, debounced 400 ms.
 - **Worker pool**: `useRelicRanking` creates a persistent pool of `min(hardwareConcurrency - 1, 8)` module workers. `relic-ranking.worker.ts` receives `init` (team, once per team) then `rankChunk` messages and evaluates only its assigned candidate ids. `applyInteractionsForTeamData` runs with `collectSteps: false` from the ranking path.
 - **Shard/fragment math**: `relic-candidates.ts` exposes the sweep as pure helpers — `createRelicRankingContext`, `computeEligibleRelicEntries`, `computeRelicCandidateTotals`, `compareRelicRankingRows`. `computeRelicRanking` is the sequential composition (fallback + Node smokes). Candidates are balanced across workers by manifestation count (longest-processing-time first); the baseline rides on the least-loaded chunk.
-- **Effect grouping**: before sharding, eligible relics are grouped by resolved effect signature (`groupRelicsByEffect`); only one representative per group is sent to the workers and the returned total is expanded to every member (all member keys go into the mirror cache). This skips redundant engine runs for relics that resolve to the same effect set — including many that become identical once negligible `is_ignored` rows are dropped.
-- **Main-thread mirror cache**: the hook keeps `inputs|selection → total` for every returned baseline/candidate, so a just-picked relic becomes the next baseline (and remove/re-add) for free without posting a job.
+- **Effect grouping**: before sharding, eligible relics are grouped by resolved complete-change signature (`relicCandidateChangeSignature` / `groupRelicCandidatesByEffect`, including before/after active Relic Set manifestations); only one representative per group is sent to the workers and the returned total is expanded to every member (all member keys go into the mirror cache). This skips redundant engine runs for relics that resolve to the same effect set — including many that become identical once negligible `is_ignored` rows are dropped — while keeping set-threshold crossings separate.
+- **Main-thread mirror cache**: the hook keeps `outputsKey|selection → total` (where `outputsKey` includes inputs + catalog identity) for every returned baseline/candidate, so a just-picked relic becomes the next baseline (and remove/re-add) for free without posting a job.
 - **Atomic results**: partial chunk results are never rendered; the engine's rows are published only when the whole sweep settles, so the loader overlay covers the expanded panel for the entire run. `progress {done,total}` still updates the counter mid-sweep (chunks only call `reportProgress`, not a live result publish). Add buttons stay disabled until the sweep settles.
 - **Manual mode**: the hook tracks `inFlight` explicitly instead of inferring "computing" from a context mismatch; a running sweep queues only the latest pending request (queue-collapse). Only the newest sweep generation is applied.
 - `totalsOnly` threads `collectSteps: false` into the engine, which skips all debug `steps` object construction (values unchanged; see the `steps` field in `.reference/simulator_calculation_pipeline_reference.md` §1). Default remains `true` for Review Tags.
@@ -165,7 +184,8 @@ The Relic Impact panel is paired with a **Negligible** panel holding a `Ignore �
 
 ## 7. Extending
 
-- Add a relic: no code change needed; `is_damage` + `required_realm` drive eligibility. Ensure its `relic_tag_manifestation` rows resolve via the formula: `value_scalar` is the **per-trigger** multiplier and `instance_count` is the row's max trigger count (default 1). Rows carry `tier` (`Silver`/`Gold`/`Cursed`); Gold families need both Silver and Gold rows/confirmed values, Cursed families need only Cursed.
+- Add a relic: no code change needed; `is_damage` + `required_realm1/2` drive eligibility, and `relic.relic_set_id` must reference a `relic_set` row. Ensure its `relic_tag_manifestation` rows resolve via the formula: `value_scalar` is the **per-trigger** multiplier and `instance_count` is the row's max trigger count (default 1). Rows carry `tier` (`Silver`/`Gold`/`Cursed`); Gold families need both Silver and Gold rows/confirmed values, Cursed families need only Cursed.
+- Add/edit a set: manage `relic_set` (`name` unique, `is_damage`, optional `required_realm1/2`) and `relic_set_tag_manifestation` rows keyed by `relic_requirement` (3 / 6) from the Admin Dashboard pages `/tables/relic_set` and `/tables/relic_set_tag_manifestation` (configured in `src/lib/schema-config.ts`); seed rows in a migration (no ad-hoc scripts). Prefer existing tags, mirror relic row conventions (`kind`/`base_formula`/`value_scalar` per trigger/`instance_count`/`is_accumulating`/`dependency_stat`), omit unrepresentable mechanics rather than faking a tag, and set `is_ignored = true` to drop a row from the catalog. The picker catalog projection/allowlist already covers the set tables; catalog identity automatically invalidates caches on edits.
 - New `base_formula`: extend `RelicBaseFormula` and `resolveRelicValueScalar`, then add a smoke case.
 - Ignore a negligible row: set `relic_tag_manifestation.is_ignored = true` (admin inline edit). It is dropped in `buildPublicRelicCatalog` (engine + tooltip). Relics made fully ignored stay listed at `+0.00%` and group with any other zero-effect relic.
 - Show a per-channel breakdown: `computeTotalDamage` already returns `byChannel`; the page currently shows only the total.
@@ -179,7 +199,8 @@ The Relic Impact panel is paired with a **Negligible** panel holding a `Ignore �
 - Do not reuse `loadTeamData` (admin) for this public page.
 - Do not use `sourceKind: "posse"` for relics — posse is not interaction-immune and the value would be amplified.
 - `teamData.tagsById` is shared; `ensureRelicTags` only fills missing stubs.
-- `is_ignored` is enforced only in `buildPublicRelicCatalog`; the engine itself does not skip ignored rows. Any new relic consumer must filter/group the same way.
+- `is_ignored` is enforced only in `buildPublicRelicCatalog` (for both relic and set rows); the engine itself does not skip ignored rows. Any new relic consumer must filter/group the same way.
+- Set rows use the same `sourceKind: "relic"` semantics as relics; keep set manifestation ids in the `9_000_000 + row.id` band (`relicSetManifestationId`) so they never collide with relic row ids or negative synthetic ids.
 - Do not enable `DAMAGE_RELEVANCE_FILTER_ENABLED` while `npm run smoke:damage-relevance-real` fails with it on — see §6.4.
 - Keep `tag.is_damage_relevant` in sync with the interaction graph by re-running `npm run sync:damage-relevance` after editing `tag_default_interaction`.
-- `typecheck` is only run on explicit request (see `AGENTS.md`); verify with `npm run smoke:relic-formula`, `npm run smoke:damage-relevance`, `npm run smoke:damage-relevance-real`, `npm run smoke:relic-ranking-shards`, and `npm run lint`.
+- `typecheck` is only run on explicit request (see `AGENTS.md`); verify with `npm run smoke:relic-formula`, `npm run smoke:relic-picker-data`, `npm run smoke:relic-ranking-shards`, `npm run smoke:damage-relevance`, `npm run smoke:damage-relevance-real`, and `npm run lint`. Relic Set smoke coverage lives in `scripts/smoke-relic-formula.ts` (points Silver 1 / Gold 2 / Cursed 2, 3/6 replacement, set realm + `is_damage` gating, ranking baseline/candidate set effects, grouping threshold separation).

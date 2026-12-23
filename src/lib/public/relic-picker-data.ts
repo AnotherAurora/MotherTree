@@ -15,7 +15,8 @@ import type {
 } from "@/lib/path-carver/relic-research-curve";
 import {
   groupRelicManifestations,
-  type RelicCatalogEntry,
+  groupRelicSetManifestations,
+  type RelicCatalog,
   type RelicRtmRow,
 } from "@/lib/path-carver/relic-manifestations";
 import type { PublicRow } from "@/lib/public-read/allowlist";
@@ -76,6 +77,8 @@ export type PublicTeamCatalog = {
   defaultInteractions: readonly PublicRow<"tag_default_interaction">[];
   copyProviderMembers: readonly PublicRow<"copy_provider_group_member">[];
   relics: readonly PublicRow<"relic">[];
+  relicSets: readonly PublicRow<"relic_set">[];
+  relicSetManifestations: readonly PublicRow<"relic_set_tag_manifestation">[];
   relicManifestations: readonly PublicRow<"relic_tag_manifestation">[];
 };
 
@@ -775,7 +778,34 @@ export function buildPublicGearOptions(input: {
 export type PublicRelicCatalogSource = {
   relics: readonly Pick<
     PublicRow<"relic">,
-    "id" | "name" | "tier" | "required_realm1" | "required_realm2" | "is_damage"
+    | "id"
+    | "name"
+    | "tier"
+    | "required_realm1"
+    | "required_realm2"
+    | "is_damage"
+    | "relic_set_id"
+  >[];
+  relicSets: readonly Pick<
+    PublicRow<"relic_set">,
+    "id" | "name" | "is_damage" | "required_realm1" | "required_realm2"
+  >[];
+  relicSetManifestations: readonly Pick<
+    PublicRow<"relic_set_tag_manifestation">,
+    | "id"
+    | "relic_set_id"
+    | "relic_requirement"
+    | "tag_id"
+    | "trigger_condition"
+    | "value_scalar"
+    | "instance_count"
+    | "kind"
+    | "base_formula"
+    | "target_type"
+    | "dependency_stat"
+    | "is_accumulating"
+    | "is_ignored"
+    | "metadata"
   >[];
   relicManifestations: readonly Pick<
     PublicRow<"relic_tag_manifestation">,
@@ -796,10 +826,46 @@ export type PublicRelicCatalogSource = {
   tags: readonly Pick<PublicRow<"tag">, "id" | "tag_name" | "is_percent">[];
 };
 
-/** Full relic catalog (damage + realm metadata + rows) for ranking. */
+function mapRelicRtmRow(
+  row: {
+    id: number;
+    tag_id: number;
+    trigger_condition: number | null;
+    value_scalar: number | null;
+    instance_count: number;
+    kind: string;
+    base_formula: string | null;
+    target_type: RelicRtmRow["targetType"];
+    dependency_stat: RelicRtmRow["dependencyStat"];
+    is_accumulating: boolean;
+    metadata?: string | null;
+  },
+  tagRowsById: ReadonlyMap<number, { tag_name: string; is_percent: boolean }>,
+  includeMetadata: boolean,
+): RelicRtmRow {
+  const tag = tagRowsById.get(row.tag_id);
+  return {
+    id: row.id,
+    tagId: row.tag_id,
+    tagName: tag?.tag_name ?? "Unknown",
+    triggerCondition: row.trigger_condition,
+    valueScalar: row.value_scalar,
+    instanceCount: row.instance_count ?? 1,
+    kind: row.kind as RelicArgKind,
+    baseFormula: row.base_formula as RelicBaseFormula | null,
+    targetType: row.target_type,
+    dependencyStat: row.dependency_stat,
+    isAccumulating: row.is_accumulating,
+    isPercent:
+      tag?.is_percent === true || row.dependency_stat === "enemy_max_hp",
+    ...(includeMetadata ? { metadata: row.metadata ?? null } : {}),
+  };
+}
+
+/** Full relic catalog (damage + realm metadata + rows + sets) for ranking. */
 export function buildPublicRelicCatalog(
   catalog: PublicRelicCatalogSource,
-): RelicCatalogEntry[] {
+): RelicCatalog {
   const entries = catalog.relics.map((row) => ({
     relicId: row.id,
     name: row.name ?? `#${row.id}`,
@@ -807,6 +873,7 @@ export function buildPublicRelicCatalog(
     requiredRealmId: row.required_realm1,
     requiredRealmId2: row.required_realm2,
     isDamage: row.is_damage === true,
+    relicSetId: row.relic_set_id ?? null,
   }));
 
   const tagRowsById = new Map(catalog.tags.map((t) => [t.id, t]));
@@ -821,27 +888,37 @@ export function buildPublicRelicCatalog(
         row.tier === "Gold" ||
         row.tier === "Cursed",
     )
-    .map((row) => {
-      const tag = tagRowsById.get(row.tag_id);
-      return {
-        relicId: row.relic_id,
-        tier: row.tier as RelicTier,
-        isIgnored: row.is_ignored,
-        id: row.id,
-        tagId: row.tag_id,
-        tagName: tag?.tag_name ?? "Unknown",
-        triggerCondition: row.trigger_condition,
-        valueScalar: row.value_scalar,
-        instanceCount: row.instance_count ?? 1,
-        kind: row.kind as RelicArgKind,
-        baseFormula: row.base_formula as RelicBaseFormula | null,
-        targetType: row.target_type,
-        dependencyStat: row.dependency_stat,
-        isAccumulating: row.is_accumulating,
-        isPercent:
-          tag?.is_percent === true || row.dependency_stat === "enemy_max_hp",
-      };
-    });
+    .map((row) => ({
+      ...mapRelicRtmRow(row, tagRowsById, false),
+      relicId: row.relic_id,
+      tier: row.tier as RelicTier,
+      isIgnored: row.is_ignored,
+    }));
 
-  return groupRelicManifestations(entries, rows);
+  const setRows: (RelicRtmRow & {
+    relicSetId: number;
+    relicRequirement: number;
+    isIgnored?: boolean;
+  })[] = catalog.relicSetManifestations.map((row) => ({
+    ...mapRelicRtmRow(row, tagRowsById, true),
+    relicSetId: row.relic_set_id,
+    relicRequirement: row.relic_requirement,
+    isIgnored: row.is_ignored,
+  }));
+
+  const sets = groupRelicSetManifestations(
+    catalog.relicSets.map((row) => ({
+      setId: row.id,
+      name: row.name ?? `#${row.id}`,
+      isDamage: row.is_damage === true,
+      requiredRealmId: row.required_realm1,
+      requiredRealmId2: row.required_realm2,
+    })),
+    setRows,
+  );
+
+  return {
+    entries: groupRelicManifestations(entries, rows),
+    sets,
+  };
 }

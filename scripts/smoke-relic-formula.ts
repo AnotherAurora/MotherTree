@@ -13,6 +13,7 @@ import {
   computeEligibleRelicCandidates,
   computeRelicRanking,
   createRelicRankingContext,
+  relicRankingOutputsKey,
 } from "../src/lib/path-carver/relic-candidates";
 import {
   advanceRelicHolding,
@@ -27,11 +28,19 @@ import {
   type RelicHolding,
 } from "../src/lib/path-carver/relic-holdings";
 import {
+  buildActiveRelicSetManifestations,
   buildRelicManifestations,
+  computeRelicSetCandidateHints,
   groupRelicCandidatesByEffect,
   relicEffectSignature,
+  relicSetManifestationId,
+  relicSetPointsForHoldings,
+  relicSetSummaries,
+  selectRelicSetBonus,
+  type RelicCatalog,
   type RelicCatalogEntry,
   type RelicRtmRow,
+  type RelicSetDefinition,
 } from "../src/lib/path-carver/relic-manifestations";
 import {
   clearKnownRelicPercentsForRelics,
@@ -345,6 +354,7 @@ function makeFamilyEntry(
     requiredRealmId?: number | null;
     requiredRealmId2?: number | null;
     isDamage?: boolean;
+    relicSetId?: number | null;
   },
   variantRows: Partial<Record<RelicTier, RelicRtmRow[]>>,
 ): RelicCatalogEntry {
@@ -360,8 +370,16 @@ function makeFamilyEntry(
     requiredRealmId: base.requiredRealmId ?? null,
     requiredRealmId2: base.requiredRealmId2 ?? null,
     isDamage: base.isDamage ?? true,
+    relicSetId: base.relicSetId ?? null,
     variants,
   };
+}
+
+function makeCatalog(
+  entries: RelicCatalogEntry[],
+  sets: RelicSetDefinition[] = [],
+): RelicCatalog {
+  return { entries, sets };
 }
 
 function candidateFor(
@@ -560,7 +578,7 @@ console.log("\nIntegration — relic amplifies an awakener damage tag (affects o
   const result = computeRelicRanking({
     teamData,
     damageDealerAwakenerIds: [1],
-    relicCatalog: [ampRelic, strRelic],
+    relicCatalog: makeCatalog([ampRelic, strRelic]),
     holdings: [],
     inputs: { accountLevel: 50, ownedPosseCount: 50, hsr: false },
   });
@@ -593,7 +611,7 @@ console.log("\nIntegration — relic amplifies an awakener damage tag (affects o
   const noDealer = computeRelicRanking({
     teamData,
     damageDealerAwakenerIds: [],
-    relicCatalog: [ampRelic, strRelic],
+    relicCatalog: makeCatalog([ampRelic, strRelic]),
     holdings: [],
     inputs: { accountLevel: 50, ownedPosseCount: 50, hsr: false },
   });
@@ -770,7 +788,7 @@ console.log("\nIntegration — identical-effect relics group and share one total
   const result = computeRelicRanking({
     teamData,
     damageDealerAwakenerIds: [1],
-    relicCatalog: [ampRelic, ampClone, strRelic],
+    relicCatalog: makeCatalog([ampRelic, ampClone, strRelic]),
     holdings: [],
     inputs,
   });
@@ -804,7 +822,7 @@ console.log("\nIntegration — identical-effect relics group and share one total
   const afterPick = computeRelicRanking({
     teamData,
     damageDealerAwakenerIds: [1],
-    relicCatalog: [ampRelic, ampClone, strRelic],
+    relicCatalog: makeCatalog([ampRelic, ampClone, strRelic]),
     holdings: [{ relicId: ampRelic.relicId, tier: "Silver" }],
     inputs,
   });
@@ -949,11 +967,12 @@ console.log(
     },
   );
   const totalCache = new Map<string, number>();
+  const singleRelicCatalog = makeCatalog([relic]);
 
   const unowned = computeRelicRanking({
     teamData,
     damageDealerAwakenerIds: [1],
-    relicCatalog: [relic],
+    relicCatalog: singleRelicCatalog,
     holdings: [],
     inputs,
     totalCache,
@@ -974,7 +993,7 @@ console.log(
   const upgrade = computeRelicRanking({
     teamData,
     damageDealerAwakenerIds: [1],
-    relicCatalog: [relic],
+    relicCatalog: singleRelicCatalog,
     holdings: silverHeld,
     inputs,
     totalCache,
@@ -1010,7 +1029,7 @@ console.log(
   const goldHeld = computeRelicRanking({
     teamData,
     damageDealerAwakenerIds: [1],
-    relicCatalog: [relic],
+    relicCatalog: singleRelicCatalog,
     holdings: [{ relicId: 1, tier: "Gold" }],
     inputs,
     totalCache,
@@ -1020,9 +1039,10 @@ console.log(
     "Gold holding finishes family and removes candidate while retaining baseline",
   );
 
-  // Cache keys include tier and never collide across holdings.
-  const silverKey = `${Object.values(inputs).slice(0, 2).join(":")}:0|${relicHoldingsKey(silverHeld)}`;
-  const goldKey = `${Object.values(inputs).slice(0, 2).join(":")}:0|${relicHoldingsKey([{ relicId: 1, tier: "Gold" }])}`;
+  // Cache keys include tier + catalog identity and never collide across holdings.
+  const outputsKey = relicRankingOutputsKey(inputs, singleRelicCatalog);
+  const silverKey = `${outputsKey}|${relicHoldingsKey(silverHeld)}`;
+  const goldKey = `${outputsKey}|${relicHoldingsKey([{ relicId: 1, tier: "Gold" }])}`;
   assert(
     totalCache.has(silverKey) && totalCache.has(goldKey),
     "cache stores distinct Silver and Gold holdings entries",
@@ -1041,7 +1061,7 @@ console.log(
   );
   const eligibleAfterSilver = computeEligibleRelicCandidates(
     createRelicRankingContext(teamData, [1]).applyContext,
-    [relic],
+    singleRelicCatalog.entries,
     silverHeld,
   );
   assert(
@@ -1092,6 +1112,11 @@ console.log(
       bothSilver,
     ),
     inputs,
+    {
+      catalog: makeCatalog([relic, relicB]),
+      applyContext: createRelicRankingContext(teamData, [1]).applyContext,
+      holdings: bothSilver,
+    },
   );
   assert(
     [...upgradeGroups.sizeOf.values()].every((size) => size === 1),
@@ -1100,7 +1125,7 @@ console.log(
   const bothUpgrade = computeRelicRanking({
     teamData,
     damageDealerAwakenerIds: [1],
-    relicCatalog: [relic, relicB],
+    relicCatalog: makeCatalog([relic, relicB]),
     holdings: bothSilver,
     inputs,
   });
@@ -1127,6 +1152,451 @@ console.log(
   assert(
     rowUpgradeA?.groupSize === 1 && rowUpgradeB?.groupSize === 1,
     "upgrade rows report separate groups",
+  );
+}
+
+console.log("\nIntegration — Relic Set points, thresholds, gating, ranking, grouping");
+{
+  const activeTag = makeTag(1, "Attacker.Active Damage", { layer: "pre_add" });
+  const ampTag = makeTag(2, "Support.Damage AMP", { isPercent: true });
+  const tagsById: Record<number, Tag> = {
+    [activeTag.id]: activeTag,
+    [ampTag.id]: ampTag,
+  };
+  const awakeners = [makeAwakener(1)];
+  const teamData: TeamData = {
+    ...createEmptyTeamData(),
+    awakeners,
+    tagsById,
+    manifestations: [makeActiveDamageManifestation(activeTag, 1000)],
+    defaultInteractions: [ampInteraction(1, ampTag, activeTag)],
+  };
+  const inputs = { accountLevel: 50, ownedPosseCount: 50, hsr: false };
+  const applyContext = createRelicRankingContext(teamData, [1]).applyContext;
+
+  const emptyGoldFamily = (relicId: number, name: string, relicSetId: number) =>
+    makeFamilyEntry({ relicId, name, relicSetId }, { Silver: [], Gold: [] });
+  const emptyCursedFamily = (relicId: number, name: string, relicSetId: number) =>
+    makeFamilyEntry({ relicId, name, tier: "Cursed", relicSetId }, { Cursed: [] });
+
+  const ampRow = (id: number, valueScalar: number): RelicRtmRow =>
+    makeRtmRow({
+      id,
+      tagId: ampTag.id,
+      tagName: ampTag.tagName,
+      valueScalar,
+      isPercent: true,
+    });
+
+  const supremacySet: RelicSetDefinition = {
+    setId: 1,
+    name: "Supremacy",
+    isDamage: true,
+    requiredRealmId: null,
+    requiredRealmId2: null,
+    bonuses: [
+      { relicRequirement: 3, manifestations: [ampRow(9301, 0.1)] },
+      { relicRequirement: 6, manifestations: [ampRow(9302, 0.4)] },
+    ],
+  };
+  const relics = [
+    emptyGoldFamily(1, "Set Relic A", 1),
+    emptyGoldFamily(2, "Set Relic B", 1),
+    emptyGoldFamily(3, "Set Relic C", 1),
+    emptyCursedFamily(4, "Set Cursed", 1),
+  ];
+  const catalog = makeCatalog(relics, [supremacySet]);
+
+  const pointsFor = (holdings: RelicHolding[]) =>
+    relicSetPointsForHoldings(catalog, holdings, applyContext).get(1) ?? 0;
+  assert(
+    pointsFor([{ relicId: 1, tier: "Silver" }]) === 1,
+    "Silver relic contributes 1 set point",
+  );
+  assert(
+    pointsFor([{ relicId: 1, tier: "Gold" }]) === 2,
+    "Gold relic contributes 2 set points (upgrade adds +1)",
+  );
+  assert(
+    pointsFor([{ relicId: 4, tier: "Cursed" }]) === 2,
+    "Cursed relic contributes 2 set points",
+  );
+  assert(
+    pointsFor([
+      { relicId: 1, tier: "Gold" },
+      { relicId: 2, tier: "Gold" },
+      { relicId: 3, tier: "Silver" },
+    ]) === 5,
+    "set points add across held relics",
+  );
+
+  const fourPoints: RelicHolding[] = [
+    { relicId: 1, tier: "Silver" },
+    { relicId: 2, tier: "Gold" },
+    { relicId: 3, tier: "Silver" },
+  ];
+  const sixPoints: RelicHolding[] = [
+    { relicId: 1, tier: "Gold" },
+    { relicId: 2, tier: "Gold" },
+    { relicId: 4, tier: "Cursed" },
+  ];
+  assert(
+    pointsFor(fourPoints) === 4 && pointsFor(sixPoints) === 6,
+    "threshold fixtures total 4 and 6 set points",
+  );
+  assert(
+    selectRelicSetBonus(supremacySet, 2) === null,
+    "below 3 points no set bonus is active",
+  );
+  assert(
+    selectRelicSetBonus(supremacySet, 4)?.relicRequirement === 3,
+    "4 points selects the 3-point bonus",
+  );
+  assert(
+    selectRelicSetBonus(supremacySet, 6)?.relicRequirement === 6,
+    "6 points selects the 6-point bonus",
+  );
+  assert(
+    selectRelicSetBonus(supremacySet, 9)?.relicRequirement === 6,
+    "above 6 points keeps the 6-point bonus",
+  );
+
+  const threePointRows = buildActiveRelicSetManifestations(
+    catalog,
+    fourPoints,
+    applyContext,
+    inputs,
+  );
+  assert(
+    threePointRows.length === 1 &&
+      threePointRows[0]?.valueScalar === 0.1 &&
+      threePointRows[0]?.id === relicSetManifestationId(9301) &&
+      threePointRows[0]?.sourceKind === "relic" &&
+      threePointRows[0]?.sourceName === "Supremacy",
+    "4 points applies only the 3-point set row with a collision-safe id",
+  );
+  const sixPointRows = buildActiveRelicSetManifestations(
+    catalog,
+    sixPoints,
+    applyContext,
+    inputs,
+  );
+  assert(
+    sixPointRows.length === 1 &&
+      sixPointRows[0]?.valueScalar === 0.4 &&
+      sixPointRows[0]?.id === relicSetManifestationId(9302),
+    "6 points replaces the 3-point set row (never both)",
+  );
+
+  // Empty 6-point rows must still replace 3-point rows (no fallback).
+  const emptySix = selectRelicSetBonus(
+    {
+      ...supremacySet,
+      bonuses: [
+        supremacySet.bonuses[0]!,
+        { relicRequirement: 6, manifestations: [] },
+      ],
+    },
+    6,
+  );
+  assert(
+    emptySix?.relicRequirement === 6 && emptySix.manifestations.length === 0,
+    "6-point bonus with no representable rows does not fall back to 3-point rows",
+  );
+
+  const summaryAt4 = relicSetSummaries(catalog, fourPoints, applyContext)[0];
+  const summaryAt6 = relicSetSummaries(catalog, sixPoints, applyContext)[0];
+  assert(
+    summaryAt4?.points === 4 &&
+      summaryAt4.activeBreakpoint === 3 &&
+      summaryAt4.nextBreakpoint === 6 &&
+      summaryAt4.effectEnabled === true,
+    "summary shows 4/6 with 3-set active and 6 next",
+  );
+  assert(
+    summaryAt6?.points === 6 &&
+      summaryAt6.activeBreakpoint === 6 &&
+      summaryAt6.nextBreakpoint === null,
+    "summary shows 6-set active",
+  );
+
+  const unlockThree = computeRelicSetCandidateHints({
+    catalog,
+    applyContext,
+    holdings: [
+      { relicId: 1, tier: "Silver" },
+      { relicId: 2, tier: "Silver" },
+    ],
+    candidate: { relicId: 1, tier: "Gold" },
+  });
+  assert(
+    unlockThree.length === 1 &&
+      unlockThree[0]?.text === "Unlocks Supremacy 3-set",
+    "Silver -> Gold crossing 3 points reports Unlocks Supremacy 3-set",
+  );
+  const noHint = computeRelicSetCandidateHints({
+    catalog,
+    applyContext,
+    holdings: [
+      { relicId: 1, tier: "Gold" },
+      { relicId: 2, tier: "Gold" },
+    ],
+    candidate: { relicId: 3, tier: "Silver" },
+  });
+  assert(noHint.length === 0, "4 -> 5 points does not report a threshold hint");
+  const upgradeSix = computeRelicSetCandidateHints({
+    catalog,
+    applyContext,
+    holdings: [
+      { relicId: 1, tier: "Gold" },
+      { relicId: 2, tier: "Gold" },
+    ],
+    candidate: { relicId: 4, tier: "Cursed" },
+  });
+  assert(
+    upgradeSix.length === 1 &&
+      upgradeSix[0]?.text === "Upgrades Supremacy 6-set",
+    "4 -> 6 points reports Upgrades Supremacy 6-set",
+  );
+
+  // Set gating: realm gate and is_damage gate hide effect rows while points stay.
+  const realmGatedSet: RelicSetDefinition = {
+    ...supremacySet,
+    setId: 2,
+    name: "Realm Gated",
+    requiredRealmId: 999,
+  };
+  const realmGatedCatalog = makeCatalog(
+    [
+      emptyGoldFamily(11, "Realm Gated Relic A", 2),
+      emptyGoldFamily(12, "Realm Gated Relic B", 2),
+    ],
+    [realmGatedSet],
+  );
+  const realmGatedHoldings: RelicHolding[] = [
+    { relicId: 11, tier: "Gold" },
+    { relicId: 12, tier: "Gold" },
+  ];
+  assert(
+    (relicSetPointsForHoldings(
+      realmGatedCatalog,
+      realmGatedHoldings,
+      applyContext,
+    ).get(2) ?? 0) === 4,
+    "set points still accumulate when the set realm gate is unmet",
+  );
+  assert(
+    buildActiveRelicSetManifestations(
+      realmGatedCatalog,
+      realmGatedHoldings,
+      applyContext,
+      inputs,
+    ).length === 0,
+    "unmet set realm gate excludes set effect rows",
+  );
+  assert(
+    relicSetSummaries(realmGatedCatalog, realmGatedHoldings, applyContext)[0]
+      ?.effectEnabled === false,
+    "summary marks realm-gated set effect disabled",
+  );
+  assert(
+    computeRelicSetCandidateHints({
+      catalog: realmGatedCatalog,
+      applyContext,
+      holdings: [{ relicId: 11, tier: "Silver" }],
+      candidate: { relicId: 11, tier: "Gold" },
+    }).length === 0,
+    "realm-gated set does not emit threshold hints",
+  );
+
+  const nonDamageSet: RelicSetDefinition = {
+    ...supremacySet,
+    setId: 3,
+    name: "Non Damage Set",
+    isDamage: false,
+  };
+  const nonDamageCatalog = makeCatalog(
+    [emptyGoldFamily(21, "Non Damage Relic", 3)],
+    [nonDamageSet],
+  );
+  const nonDamageHoldings: RelicHolding[] = [
+    { relicId: 21, tier: "Gold" },
+  ];
+  assert(
+    (relicSetPointsForHoldings(
+      nonDamageCatalog,
+      nonDamageHoldings,
+      applyContext,
+    ).get(3) ?? 0) === 2,
+    "is_damage=false still counts set points",
+  );
+  assert(
+    buildActiveRelicSetManifestations(
+      nonDamageCatalog,
+      nonDamageHoldings,
+      applyContext,
+      inputs,
+    ).length === 0,
+    "is_damage=false excludes set effect rows",
+  );
+
+  // Held relic's own realm gate still suppresses its set points.
+  const ownRealmGatedRelic = makeFamilyEntry(
+    {
+      relicId: 31,
+      name: "Own-Gated Relic",
+      requiredRealmId: 999,
+      relicSetId: 1,
+    },
+    { Silver: [], Gold: [] },
+  );
+  const ownGateCatalog = makeCatalog([ownRealmGatedRelic], [supremacySet]);
+  assert(
+    (relicSetPointsForHoldings(
+      ownGateCatalog,
+      [{ relicId: 31, tier: "Gold" }],
+      applyContext,
+    ).get(1) ?? 0) === 0,
+    "held relic invalid under its own realm gate contributes no set points",
+  );
+
+  // Ranking includes active set effects in baseline and candidate totals.
+  const baselineRanking = computeRelicRanking({
+    teamData,
+    damageDealerAwakenerIds: [1],
+    relicCatalog: catalog,
+    holdings: [
+      { relicId: 1, tier: "Silver" },
+      { relicId: 2, tier: "Gold" },
+      { relicId: 3, tier: "Silver" },
+    ],
+    inputs,
+  });
+  assert(
+    baselineRanking.baselineTotal === 1100,
+    `4-point baseline includes 10% 3-set effect (got ${baselineRanking.baselineTotal})`,
+  );
+  const upgradeToSix = baselineRanking.ranked.find(
+    (row) => row.entry.relicId === 4,
+  );
+  assert(
+    upgradeToSix?.total === 1400,
+    `candidate crossing to 6 points uses 6-point effect (got ${upgradeToSix?.total})`,
+  );
+  assert(
+    upgradeToSix != null &&
+      Math.abs((upgradeToSix.percentIncrease ?? 0) - (300 / 1100) * 100) < 1e-9,
+    "percent increase is marginal over set-effect baseline",
+  );
+
+  // Effect grouping must separate identical relic-row changes when their set
+  // threshold crossings differ.
+  const setOne: RelicSetDefinition = {
+    setId: 10,
+    name: "Set One",
+    isDamage: true,
+    requiredRealmId: null,
+    requiredRealmId2: null,
+    bonuses: [
+      { relicRequirement: 3, manifestations: [ampRow(9401, 0.5)] },
+    ],
+  };
+  const setTwo: RelicSetDefinition = {
+    setId: 11,
+    name: "Set Two",
+    isDamage: true,
+    requiredRealmId: null,
+    requiredRealmId2: null,
+    bonuses: [
+      { relicRequirement: 3, manifestations: [ampRow(9402, 0.8)] },
+    ],
+  };
+  const sameRelicRow = (id: number): RelicRtmRow[] => [
+    makeRtmRow({
+      id,
+      tagId: ampTag.id,
+      tagName: ampTag.tagName,
+      valueScalar: 0.05,
+      isPercent: true,
+    }),
+  ];
+  const groupCatalog = makeCatalog(
+    [
+      makeFamilyEntry(
+        { relicId: 41, name: "Held One", relicSetId: 10 },
+        { Silver: [], Gold: [] },
+      ),
+      makeFamilyEntry(
+        { relicId: 42, name: "Held Two", relicSetId: 11 },
+        { Silver: [], Gold: [] },
+      ),
+      makeFamilyEntry(
+        { relicId: 43, name: "Candidate One", relicSetId: 10 },
+        { Silver: sameRelicRow(9501), Gold: sameRelicRow(9501) },
+      ),
+      makeFamilyEntry(
+        { relicId: 44, name: "Candidate Two", relicSetId: 11 },
+        { Silver: sameRelicRow(9502), Gold: sameRelicRow(9502) },
+      ),
+    ],
+    [setOne, setTwo],
+  );
+  const groupHoldings: RelicHolding[] = [
+    { relicId: 41, tier: "Gold" },
+    { relicId: 42, tier: "Gold" },
+  ];
+  const groupContext = {
+    catalog: groupCatalog,
+    applyContext,
+    holdings: groupHoldings,
+  };
+  const groupEligible = computeEligibleRelicCandidates(
+    applyContext,
+    groupCatalog.entries,
+    groupHoldings,
+  );
+  assert(
+    groupEligible.length === 2 &&
+      groupEligible.every((candidate) => candidate.tier === "Silver"),
+    "grouping fixture exposes the two Silver candidates",
+  );
+  const noSetContextGroups = groupRelicCandidatesByEffect(
+    groupEligible,
+    inputs,
+  );
+  assert(
+    [...noSetContextGroups.sizeOf.values()].every((size) => size === 2),
+    "without set context identical relic-row changes would group",
+  );
+  const setGroups = groupRelicCandidatesByEffect(
+    groupEligible,
+    inputs,
+    groupContext,
+  );
+  assert(
+    [...setGroups.sizeOf.values()].every((size) => size === 1),
+    "identical relic-row changes crossing different sets are not grouped",
+  );
+  const setGroupRanking = computeRelicRanking({
+    teamData,
+    damageDealerAwakenerIds: [1],
+    relicCatalog: groupCatalog,
+    holdings: groupHoldings,
+    inputs,
+  });
+  const candidateOneRow = setGroupRanking.ranked.find(
+    (row) => row.entry.relicId === 43,
+  );
+  const candidateTwoRow = setGroupRanking.ranked.find(
+    (row) => row.entry.relicId === 44,
+  );
+  assert(
+    candidateOneRow?.total === 1550 && candidateTwoRow?.total === 1850,
+    `threshold-crossing candidates keep distinct totals (${candidateOneRow?.total}, ${candidateTwoRow?.total})`,
+  );
+  assert(
+    candidateOneRow?.groupSize === 1 && candidateTwoRow?.groupSize === 1,
+    "ranking reports separate groups for different set crossings",
   );
 }
 

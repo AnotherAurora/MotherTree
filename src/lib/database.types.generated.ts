@@ -1206,6 +1206,7 @@ export type Database = {
           id: number
           is_damage: boolean
           name: string
+          relic_set_id: number
           required_realm1: number | null
           required_realm2: number | null
           tier: string
@@ -1218,6 +1219,7 @@ export type Database = {
           id?: number
           is_damage?: boolean
           name: string
+          relic_set_id: number
           required_realm1?: number | null
           required_realm2?: number | null
           tier: string
@@ -1229,12 +1231,20 @@ export type Database = {
           id?: number
           is_damage?: boolean
           name?: string
+          relic_set_id?: number
           required_realm1?: number | null
           required_realm2?: number | null
           tier?: string
           updated_at?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "relic_relic_set_id_fkey"
+            columns: ["relic_set_id"]
+            isOneToOne: false
+            referencedRelation: "relic_set"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "relic_required_realm1_fkey"
             columns: ["required_realm1"]
@@ -1247,6 +1257,145 @@ export type Database = {
             columns: ["required_realm2"]
             isOneToOne: false
             referencedRelation: "realm"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      relic_set: {
+        Row: {
+          created_at: string | null
+          deleted_at: string | null
+          id: number
+          is_damage: boolean
+          name: string
+          required_realm1: number | null
+          required_realm2: number | null
+          updated_at: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string | null
+          deleted_at?: string | null
+          id?: number
+          is_damage?: boolean
+          name: string
+          required_realm1?: number | null
+          required_realm2?: number | null
+          updated_at?: string | null
+        }
+        Update: {
+          created_at?: string | null
+          deleted_at?: string | null
+          id?: number
+          is_damage?: boolean
+          name?: string
+          required_realm1?: number | null
+          required_realm2?: number | null
+          updated_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "relic_set_required_realm1_fkey"
+            columns: ["required_realm1"]
+            isOneToOne: false
+            referencedRelation: "realm"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "relic_set_required_realm2_fkey"
+            columns: ["required_realm2"]
+            isOneToOne: false
+            referencedRelation: "realm"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      relic_set_tag_manifestation: {
+        Row: {
+          base_formula: Database["public"]["Enums"]["relic_base_formula"] | null
+          created_at: string | null
+          deleted_at: string | null
+          dependency_stat: Database["public"]["Enums"]["all_stats"] | null
+          id: number
+          instance_count: number
+          is_accumulating: boolean
+          is_ignored: boolean
+          is_permanent: boolean | null
+          kind: Database["public"]["Enums"]["relic_arg_kind"]
+          metadata: string | null
+          relic_requirement: number
+          relic_set_id: number
+          tag_id: number
+          target_type: Database["public"]["Enums"]["target_type"] | null
+          trigger_condition: number | null
+          updated_at: string | null
+          value_scalar: number | null
+        }
+        ComputedFields: never
+        Insert: {
+          base_formula?:
+            | Database["public"]["Enums"]["relic_base_formula"]
+            | null
+          created_at?: string | null
+          deleted_at?: string | null
+          dependency_stat?: Database["public"]["Enums"]["all_stats"] | null
+          id?: number
+          instance_count?: number
+          is_accumulating?: boolean
+          is_ignored?: boolean
+          is_permanent?: boolean | null
+          kind?: Database["public"]["Enums"]["relic_arg_kind"]
+          metadata?: string | null
+          relic_requirement: number
+          relic_set_id: number
+          tag_id: number
+          target_type?: Database["public"]["Enums"]["target_type"] | null
+          trigger_condition?: number | null
+          updated_at?: string | null
+          value_scalar?: number | null
+        }
+        Update: {
+          base_formula?:
+            | Database["public"]["Enums"]["relic_base_formula"]
+            | null
+          created_at?: string | null
+          deleted_at?: string | null
+          dependency_stat?: Database["public"]["Enums"]["all_stats"] | null
+          id?: number
+          instance_count?: number
+          is_accumulating?: boolean
+          is_ignored?: boolean
+          is_permanent?: boolean | null
+          kind?: Database["public"]["Enums"]["relic_arg_kind"]
+          metadata?: string | null
+          relic_requirement?: number
+          relic_set_id?: number
+          tag_id?: number
+          target_type?: Database["public"]["Enums"]["target_type"] | null
+          trigger_condition?: number | null
+          updated_at?: string | null
+          value_scalar?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "relic_set_tag_manifestation_relic_set_id_fkey"
+            columns: ["relic_set_id"]
+            isOneToOne: false
+            referencedRelation: "relic_set"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "relic_set_tag_manifestation_tag_id_fkey"
+            columns: ["tag_id"]
+            isOneToOne: false
+            referencedRelation: "tag"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "relic_set_tag_manifestation_trigger_condition_fkey"
+            columns: ["trigger_condition"]
+            isOneToOne: false
+            referencedRelation: "tag"
             referencedColumns: ["id"]
           },
         ]
