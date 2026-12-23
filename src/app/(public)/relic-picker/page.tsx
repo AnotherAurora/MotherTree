@@ -57,6 +57,13 @@ async function loadRelicPickerOptions() {
       ? buildSupportedAwakenerIds(awakenerManifestations.data)
       : null;
 
+  const realmNameById: Record<number, string> = {};
+  if (realms.success) {
+    for (const realm of realms.data) {
+      realmNameById[realm.id] = realm.name ?? `#${realm.id}`;
+    }
+  }
+
   return {
     success: true as const,
     awakenerOptions: buildPublicAwakenerOptions({
@@ -70,6 +77,7 @@ async function loadRelicPickerOptions() {
       covenants: covenants.success ? covenants.data : [],
       covenantStatSets: covenantStatSets.success ? covenantStatSets.data : [],
     }),
+    realmNameById,
   };
 }
 
@@ -77,7 +85,7 @@ export default async function RelicPickerPage() {
   const loaded = await loadRelicPickerOptions();
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6 sm:py-10">
+    <div className="mx-auto max-w-[1800px] space-y-6 px-2 py-8 sm:px-3 sm:py-10">
       <div>
         <h1 className="font-[family-name:var(--font-mother-display)] text-4xl font-semibold tracking-tight text-[var(--mt-ink)]">
           Relic Picker
@@ -92,6 +100,7 @@ export default async function RelicPickerPage() {
         <RelicPicker
           awakenerOptions={loaded.awakenerOptions}
           gearOptions={loaded.gearOptions}
+          realmNameById={loaded.realmNameById}
         />
       ) : (
         <p

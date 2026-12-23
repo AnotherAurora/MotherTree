@@ -26,9 +26,10 @@ import {
   type RelicCandidateRef,
   type RelicHolding,
 } from "../src/lib/path-carver/relic-holdings";
-import type {
-  RelicCatalog,
-  RelicValueInputs,
+import {
+  relicDamageStateKey,
+  type RelicCatalog,
+  type RelicValueInputs,
 } from "../src/lib/path-carver/relic-manifestations";
 import {
   buildPublicRelicCatalog,
@@ -266,6 +267,31 @@ async function main(): Promise<void> {
     teamData,
     damageDealerAwakenerIds,
   );
+
+  const supportEntry = relicCatalog.entries.find((entry) => {
+    if (entry.isDamage || entry.relicSetId == null) return false;
+    const set = relicCatalog.sets.find((item) => item.setId === entry.relicSetId);
+    return set != null && !set.isDamage;
+  });
+  if (supportEntry != null) {
+    const tier = supportEntry.tier === "Cursed" ? "Cursed" : "Gold";
+    const baseKey = relicDamageStateKey({
+      catalog: relicCatalog,
+      holdings: [],
+      applyContext,
+      inputs,
+    });
+    const supportKey = relicDamageStateKey({
+      catalog: relicCatalog,
+      holdings: [{ relicId: supportEntry.relicId, tier }],
+      applyContext,
+      inputs,
+    });
+    assert(
+      baseKey === supportKey,
+      "support-set relic holding does not change the damage state key",
+    );
+  }
 
   const unowned = computeEligibleRelicCandidates(
     applyContext,

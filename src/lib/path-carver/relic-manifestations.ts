@@ -393,6 +393,134 @@ export function relicSetSummaries(
   return summaries;
 }
 
+export type RelicSetCardRelic = {
+  entry: RelicCatalogEntry;
+  /** Relic's own `required_realm1/2` gate. */
+  realmGateMet: boolean;
+  /** Selected tier (even if realm locked; displayed locked). */
+  heldTier: RelicTier | null;
+};
+
+export type RelicSetCard = {
+  setId: number;
+  name: string;
+  isDamage: boolean;
+  /** `set.isDamage && set realm gate met` (effects applied in calculation). */
+  effectEnabled: boolean;
+  /** Set points contributed by held relics passing their own realm gates. */
+  points: number;
+  activeBreakpoint: 3 | 6 | null;
+  nextBreakpoint: 3 | 6 | null;
+  /** Held families that pass their own realm gate (sort tie-break). */
+  heldRelicCount: number;
+  /** Every catalog family in the set (damage + support), held first. */
+  relics: RelicSetCardRelic[];
+};
+
+export type RelicSetCardsResult = {
+  cards: RelicSetCard[];
+  /** Sets hidden because their set-level realm gate is unmet. */
+  hiddenSetCount: number;
+  /** Names of the hidden sets (for the sidebar footer title). */
+  hiddenSetNames: string[];
+};
+
+/**
+ * Sidebar view model: all realm-available Relic Sets for the current team,
+ * sorted by points toward 6 → held relic count → name. Non-damage sets stay
+ * visible with `effectEnabled = false`; their relics remain selectable for set
+ * points. Relics failing their own realm gate stay listed as locked.
+ */
+export function buildRelicSetCards(args: {
+  catalog: Pick<RelicCatalog, "entries" | "sets">;
+  holdings: readonly RelicHolding[];
+  applyContext: ManifestationApplyContext;
+}): RelicSetCardsResult {
+  const { catalog, holdings, applyContext } = args;
+  const pointsBySet = relicSetPointsForHoldings(
+    catalog,
+    holdings,
+    applyContext,
+  );
+
+  const heldTierByRelicId = new Map<number, RelicTier>();
+  for (const holding of sortRelicHoldings(holdings)) {
+    heldTierByRelicId.set(holding.relicId, holding.tier);
+  }
+
+  const entriesBySetId = new Map<number, RelicCatalogEntry[]>();
+  for (const entry of catalog.entries) {
+    if (entry.relicSetId == null) continue;
+    let list = entriesBySetId.get(entry.relicSetId);
+    if (!list) {
+      list = [];
+      entriesBySetId.set(entry.relicSetId, list);
+    }
+    list.push(entry);
+  }
+
+  const cards: RelicSetCard[] = [];
+  const hiddenSetNames: string[] = [];
+  for (const set of catalog.sets) {
+    if (!relicSetRealmGateMet(set, applyContext)) {
+      hiddenSetNames.push(set.name);
+      continue;
+    }
+    const points = pointsBySet.get(set.setId) ?? 0;
+    const activeBreakpoint: 3 | 6 | null =
+      points >= 6 ? 6 : points >= 3 ? 3 : null;
+    const nextBreakpoint: 3 | 6 | null =
+      points < 3 ? 3 : points < 6 ? 6 : null;
+
+    const relics: RelicSetCardRelic[] = (entriesBySetId.get(set.setId) ?? [])
+      .map((entry) => ({
+        entry,
+        realmGateMet: relicRealmGateMet(entry, applyContext),
+        heldTier: heldTierByRelicId.get(entry.relicId) ?? null,
+      }))
+      .sort((left, right) => {
+        const leftHeld = left.heldTier != null ? 0 : 1;
+        const rightHeld = right.heldTier != null ? 0 : 1;
+        if (leftHeld !== rightHeld) return leftHeld - rightHeld;
+        const byName = left.entry.name.localeCompare(right.entry.name);
+        if (byName !== 0) return byName;
+        return left.entry.relicId - right.entry.relicId;
+      });
+
+    const heldRelicCount = relics.filter(
+      (relic) => relic.realmGateMet && relic.heldTier != null,
+    ).length;
+
+    cards.push({
+      setId: set.setId,
+      name: set.name,
+      isDamage: set.isDamage,
+      effectEnabled: isRelicSetEffectEnabled(set, applyContext),
+      points,
+      activeBreakpoint,
+      nextBreakpoint,
+      heldRelicCount,
+      relics,
+    });
+  }
+
+  cards.sort((a, b) => {
+    if (b.points !== a.points) return b.points - a.points;
+    if (b.heldRelicCount !== a.heldRelicCount) {
+      return b.heldRelicCount - a.heldRelicCount;
+    }
+    const byName = a.name.localeCompare(b.name);
+    if (byName !== 0) return byName;
+    return a.setId - b.setId;
+  });
+
+  return {
+    cards,
+    hiddenSetCount: hiddenSetNames.length,
+    hiddenSetNames,
+  };
+}
+
 export type RelicSetCandidateHint = {
   setId: number;
   setName: string;
@@ -466,6 +594,40 @@ function manifestationEffectSignature(m: Manifestation): string {
     m.targetType ?? "",
     m.isAccumulating ? 1 : 0,
   ].join("\u0001");
+}
+
+/**
+ * Identity of everything a held-relic state contributes to the damage engine:
+ * own rows of held `is_damage = true` relics (tier-aware) plus active
+ * damage-set manifestations. Non-damage relic rows are excluded, and set rows
+ * only enter when their set is a damage set and its realm gate is met, so a
+ * support relic that does not change a damage-set breakpoint keeps the same
+ * key (and cache hits).
+ */
+export function relicDamageStateKey(args: {
+  catalog: RelicCatalog;
+  holdings: readonly RelicHolding[];
+  applyContext: ManifestationApplyContext;
+  inputs: RelicValueInputs;
+}): string {
+  const { catalog, holdings, applyContext, inputs } = args;
+  const entriesById = new Map(
+    catalog.entries.map((entry) => [entry.relicId, entry]),
+  );
+  const ownPart = sortRelicHoldings(holdings)
+    .filter((holding) => entriesById.get(holding.relicId)?.isDamage === true)
+    .map((holding) => `${holding.relicId}:${holding.tier}`)
+    .join(",");
+  const setPart = buildActiveRelicSetManifestations(
+    catalog,
+    holdings,
+    applyContext,
+    inputs,
+  )
+    .map((row) => `${row.id}\u0001${manifestationEffectSignature(row)}`)
+    .sort()
+    .join("\u0002");
+  return `${ownPart}|sets:${setPart}`;
 }
 
 /**
@@ -700,33 +862,40 @@ export function groupRelicManifestations(
   for (const entry of entries) {
     const byTier = rowsByRelicId.get(entry.relicId);
     const relicSetId = entry.relicSetId ?? null;
+    // A family with zero manifestation rows at all still exists in the catalog
+    // with empty tier variants so it can be selected for set points (e.g.
+    // Rusted Saw / Rusty Lancet). Families with partial rows keep the strict
+    // Silver+Gold / Cursed completeness requirement below.
+    const hasNoRowsAtAll = byTier == null;
     if (entry.tier === "Gold") {
-      if (!byTier?.has("Silver") || !byTier.has("Gold")) continue;
+      if (!hasNoRowsAtAll && (!byTier?.has("Silver") || !byTier.has("Gold"))) {
+        continue;
+      }
       result.push({
         ...entry,
         relicSetId,
         variants: {
           Silver: {
             tier: "Silver",
-            manifestations: byTier.get("Silver") ?? [],
+            manifestations: byTier?.get("Silver") ?? [],
           },
           Gold: {
             tier: "Gold",
-            manifestations: byTier.get("Gold") ?? [],
+            manifestations: byTier?.get("Gold") ?? [],
           },
         },
       });
       continue;
     }
     if (entry.tier === "Cursed") {
-      if (!byTier?.has("Cursed")) continue;
+      if (!hasNoRowsAtAll && !byTier?.has("Cursed")) continue;
       result.push({
         ...entry,
         relicSetId,
         variants: {
           Cursed: {
             tier: "Cursed",
-            manifestations: byTier.get("Cursed") ?? [],
+            manifestations: byTier?.get("Cursed") ?? [],
           },
         },
       });

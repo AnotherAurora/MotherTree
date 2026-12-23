@@ -15,7 +15,6 @@ import {
   applyRelicTransition,
   nextRelicTransition,
   relicCandidateKey,
-  relicHoldingsKey,
   relicVariantKey,
   sortRelicHoldings,
   type RelicCandidateRef,
@@ -26,6 +25,8 @@ import {
   buildRelicManifestations,
   getRelicTierVariant,
   groupRelicCandidatesByEffect,
+  relicDamageStateKey,
+  relicSetPointsForHoldings,
   type RelicCatalog,
   type RelicCatalogEntry,
   type RelicEffectGroups,
@@ -213,6 +214,28 @@ export function relicRankingOutputsKey(
   return `${relicValueInputsKey(inputs)}|catalog:${relicCatalogIdentity(catalog)}`;
 }
 
+/**
+ * Identity of the ranking state used for stale/current checks. In addition to
+ * `relicDamageStateKey` it includes set points for every damage set, because
+ * support relics change which breakpoint a future candidate would cross even
+ * when the current baseline has the same active set effects.
+ */
+export function relicRankingStateKey(args: {
+  catalog: RelicCatalog;
+  holdings: readonly RelicHolding[];
+  applyContext: ManifestationApplyContext;
+  inputs: RelicValueInputs;
+}): string {
+  const { catalog, holdings, applyContext } = args;
+  const points = relicSetPointsForHoldings(catalog, holdings, applyContext);
+  const damageSetPoints = catalog.sets
+    .filter((set) => set.isDamage)
+    .map((set) => `${set.setId}:${points.get(set.setId) ?? 0}`)
+    .sort()
+    .join(",");
+  return `${relicDamageStateKey(args)}|damageSetPoints:${damageSetPoints}`;
+}
+
 /** Sort ranked rows: percent desc, then name, then candidate key. Shared by worker + main thread. */
 export function compareRelicRankingRows(
   a: RelicRankingRow,
@@ -373,11 +396,19 @@ function createRelicManifestationResolver(
   const manifestationsForHoldings = (
     holdings: readonly RelicHolding[],
   ): Manifestation[] => {
-    const key = relicHoldingsKey(holdings);
+    const key = relicDamageStateKey({
+      catalog,
+      holdings,
+      applyContext,
+      inputs,
+    });
     let rows = holdingsCache.get(key);
     if (rows == null) {
       rows = [];
       for (const holding of sortRelicHoldings(holdings)) {
+        // Non-damage relics are support/set-point-only: their own rows never
+        // enter the damage calculation. Active damage-set rows still do.
+        if (byRelicId.get(holding.relicId)?.isDamage !== true) continue;
         rows.push(...manifestationsOf(holding.relicId, holding.tier));
       }
       rows.push(
@@ -397,10 +428,14 @@ function createRelicManifestationResolver(
     holdings: readonly RelicHolding[],
   ): Manifestation[] => {
     const rows: Manifestation[] = [];
-    if (candidate.replacedTier != null) {
-      rows.push(...manifestationsOf(candidate.relicId, candidate.replacedTier));
+    if (byRelicId.get(candidate.relicId)?.isDamage === true) {
+      if (candidate.replacedTier != null) {
+        rows.push(
+          ...manifestationsOf(candidate.relicId, candidate.replacedTier),
+        );
+      }
+      rows.push(...manifestationsOf(candidate.relicId, candidate.tier));
     }
-    rows.push(...manifestationsOf(candidate.relicId, candidate.tier));
     // Include the resulting set effects so the (gated) relevance closure sees
     // tags unlocked or upgraded by this candidate. Baseline set rows are
     // already included via manifestationsForHoldings(holdings).
@@ -606,7 +641,12 @@ export function computeRelicCandidateTotals(
 
   let baselineTotal: number | null = null;
   if (includeBaseline) {
-    const key = `${sweep.outputsKey}|${relicHoldingsKey(normalizedHoldings)}`;
+    const key = `${sweep.outputsKey}|${relicDamageStateKey({
+      catalog: relicCatalog,
+      holdings: normalizedHoldings,
+      applyContext,
+      inputs,
+    })}`;
     baselineTotal = getCachedTotal(totalCache, key, () =>
       computeTotalForSelection(
         sweep.filteredTeamData,
@@ -636,7 +676,12 @@ export function computeRelicCandidateTotals(
 
   const rows: RelicCandidateTotalRow[] = evaluated.map((candidate) => {
     const resultingHoldings = applyRelicCandidate(normalizedHoldings, candidate);
-    const key = `${sweep.outputsKey}|${relicHoldingsKey(resultingHoldings)}`;
+    const key = `${sweep.outputsKey}|${relicDamageStateKey({
+      catalog: relicCatalog,
+      holdings: resultingHoldings,
+      applyContext,
+      inputs,
+    })}`;
     const total = getCachedTotal(totalCache, key, () =>
       computeTotalForSelection(
         sweep.filteredTeamData,
@@ -656,9 +701,9 @@ export function computeRelicCandidateTotals(
  * candidate's state advanced" relative to the current baseline (so a Gold
  * upgrade replaces Silver and includes neither both nor an additive delta).
  *
- * `totalCache` is keyed by `inputsKey|holdingsKey`, so the candidate that was
- * just selected becomes the next baseline for free, and re-renders do not
- * re-run the engine.
+ * `totalCache` is keyed by `outputsKey|damageStateKey`, so the candidate that
+ * was just selected becomes the next baseline for free and support-relic picks
+ * that do not change damage state reuse cached totals.
  */
 export function computeRelicRanking(args: {
   teamData: TeamData;

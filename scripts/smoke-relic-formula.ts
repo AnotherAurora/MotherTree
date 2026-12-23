@@ -14,6 +14,7 @@ import {
   computeRelicRanking,
   createRelicRankingContext,
   relicRankingOutputsKey,
+  relicRankingStateKey,
 } from "../src/lib/path-carver/relic-candidates";
 import {
   advanceRelicHolding,
@@ -32,6 +33,7 @@ import {
   buildRelicManifestations,
   computeRelicSetCandidateHints,
   groupRelicCandidatesByEffect,
+  relicDamageStateKey,
   relicEffectSignature,
   relicSetManifestationId,
   relicSetPointsForHoldings,
@@ -1039,13 +1041,24 @@ console.log(
     "Gold holding finishes family and removes candidate while retaining baseline",
   );
 
-  // Cache keys include tier + catalog identity and never collide across holdings.
+  // Cache keys include tier + catalog identity and never collide across damage states.
+  const cacheContext = createRelicRankingContext(teamData, [1]).applyContext;
   const outputsKey = relicRankingOutputsKey(inputs, singleRelicCatalog);
-  const silverKey = `${outputsKey}|${relicHoldingsKey(silverHeld)}`;
-  const goldKey = `${outputsKey}|${relicHoldingsKey([{ relicId: 1, tier: "Gold" }])}`;
+  const silverKey = `${outputsKey}|${relicDamageStateKey({
+    catalog: singleRelicCatalog,
+    holdings: silverHeld,
+    applyContext: cacheContext,
+    inputs,
+  })}`;
+  const goldKey = `${outputsKey}|${relicDamageStateKey({
+    catalog: singleRelicCatalog,
+    holdings: [{ relicId: 1, tier: "Gold" }],
+    applyContext: cacheContext,
+    inputs,
+  })}`;
   assert(
     totalCache.has(silverKey) && totalCache.has(goldKey),
-    "cache stores distinct Silver and Gold holdings entries",
+    "cache stores distinct Silver and Gold damage-state entries",
   );
 
   // Negligible Silver classification is keyed by tier and does not hide Gold.
@@ -1438,6 +1451,145 @@ console.log("\nIntegration — Relic Set points, thresholds, gating, ranking, gr
       inputs,
     ).length === 0,
     "is_damage=false excludes set effect rows",
+  );
+
+  // Non-damage relics are support/set-point-only: their own rows never enter
+  // the damage calculation, even when they target a damage-relevant tag.
+  const supportOwnEffectRow = (id: number): RelicRtmRow =>
+    makeRtmRow({
+      id,
+      tagId: ampTag.id,
+      tagName: ampTag.tagName,
+      valueScalar: 0.5,
+      isPercent: true,
+    });
+  const supportDamageSetRelic = makeFamilyEntry(
+    {
+      relicId: 51,
+      name: "Support Damage Set Relic",
+      isDamage: false,
+      relicSetId: 1,
+    },
+    {
+      Silver: [supportOwnEffectRow(9601)],
+      Gold: [supportOwnEffectRow(9602)],
+    },
+  );
+  const supportNonDamageSetRelic = makeFamilyEntry(
+    {
+      relicId: 52,
+      name: "Support Non Damage Set Relic",
+      isDamage: false,
+      relicSetId: 3,
+    },
+    {
+      Silver: [supportOwnEffectRow(9603)],
+      Gold: [supportOwnEffectRow(9604)],
+    },
+  );
+  const supportCatalog = makeCatalog(
+    [...relics, supportDamageSetRelic, supportNonDamageSetRelic],
+    [supremacySet, nonDamageSet],
+  );
+  const supportDamageState = (holdings: RelicHolding[]) =>
+    relicDamageStateKey({
+      catalog: supportCatalog,
+      holdings,
+      applyContext,
+      inputs,
+    });
+  const supportRankingState = (holdings: RelicHolding[]) =>
+    relicRankingStateKey({
+      catalog: supportCatalog,
+      holdings,
+      applyContext,
+      inputs,
+    });
+  const supportNonDamageSetHolding: RelicHolding[] = [
+    { relicId: 52, tier: "Gold" },
+  ];
+  const supportDamageSetHolding: RelicHolding[] = [
+    { relicId: 51, tier: "Gold" },
+  ];
+  assert(
+    supportDamageState([]) === supportDamageState(supportNonDamageSetHolding),
+    "support relic in a non-damage set does not change damage state",
+  );
+  assert(
+    supportRankingState([]) ===
+      supportRankingState(supportNonDamageSetHolding),
+    "support relic in a non-damage set does not change ranking state",
+  );
+  assert(
+    supportDamageState([]) === supportDamageState(supportDamageSetHolding),
+    "support relic below damage-set threshold does not change damage state",
+  );
+  assert(
+    supportRankingState([]) !== supportRankingState(supportDamageSetHolding),
+    "support relic damage-set points update ranking state for candidate thresholds",
+  );
+  const supportBaseline = computeRelicRanking({
+    teamData,
+    damageDealerAwakenerIds: [1],
+    relicCatalog: supportCatalog,
+    holdings: supportDamageSetHolding,
+    inputs,
+  });
+  assert(
+    supportBaseline.baselineTotal === 1000,
+    `support relic own amp row is excluded from baseline (got ${supportBaseline.baselineTotal})`,
+  );
+  const supportThresholdBaseline = computeRelicRanking({
+    teamData,
+    damageDealerAwakenerIds: [1],
+    relicCatalog: supportCatalog,
+    holdings: [
+      { relicId: 1, tier: "Gold" },
+      { relicId: 51, tier: "Gold" },
+    ],
+    inputs,
+  });
+  assert(
+    supportThresholdBaseline.baselineTotal === 1100 &&
+      supportDamageState([
+        { relicId: 1, tier: "Gold" },
+        { relicId: 51, tier: "Gold" },
+      ]) !== supportDamageState([{ relicId: 1, tier: "Gold" }]),
+    `support relic crossing a damage-set threshold applies set effect, not own row (got ${supportThresholdBaseline.baselineTotal})`,
+  );
+  const supportCandidate = computeRelicRanking({
+    teamData,
+    damageDealerAwakenerIds: [1],
+    relicCatalog: supportCatalog,
+    holdings: supportDamageSetHolding,
+    inputs,
+  }).ranked.find((row) => row.entry.relicId === 2);
+  assert(
+    supportCandidate?.total === 1100,
+    `support relic points unlock a candidate's 3-set effect while own row stays excluded (got ${supportCandidate?.total})`,
+  );
+  const supportCache = new Map<string, number>();
+  computeRelicRanking({
+    teamData,
+    damageDealerAwakenerIds: [1],
+    relicCatalog: supportCatalog,
+    holdings: [],
+    inputs,
+    totalCache: supportCache,
+  });
+  const cacheSizeWithSupport = supportCache.size;
+  const supportCacheRanking = computeRelicRanking({
+    teamData,
+    damageDealerAwakenerIds: [1],
+    relicCatalog: supportCatalog,
+    holdings: supportNonDamageSetHolding,
+    inputs,
+    totalCache: supportCache,
+  });
+  assert(
+    supportCache.size === cacheSizeWithSupport &&
+      supportCacheRanking.baselineTotal === 1000,
+    "support relic in a non-damage set reuses all cached damage totals",
   );
 
   // Held relic's own realm gate still suppresses its set points.

@@ -10,6 +10,7 @@ import {
   computeRelicRanking,
   createRelicRankingContext,
   relicRankingOutputsKey,
+  relicRankingStateKey,
   type RelicCandidate,
   type RelicRankingResult,
   type RelicRankingRow,
@@ -18,7 +19,6 @@ import {
 import {
   applyRelicCandidate,
   relicCandidateKey,
-  relicHoldingsKey,
   sortRelicHoldings,
   type RelicCandidateRef,
   type RelicHolding,
@@ -33,6 +33,7 @@ import {
 } from "@/lib/path-carver/relic-negligible";
 import {
   groupRelicCandidatesByEffect,
+  relicDamageStateKey,
   type RelicCatalog,
 } from "@/lib/path-carver/relic-manifestations";
 import type { ManifestationApplyContext } from "@/lib/path-carver/manifestation-apply";
@@ -73,7 +74,8 @@ type RequestContext = {
   teamData: TeamData;
   relicCatalog: RelicCatalog;
   damageDealerAwakenerIds: readonly number[];
-  holdingsKey: string;
+  /** Damage state + damage-set points; ignores support picks that cannot affect results. */
+  rankingStateKey: string;
   inputsKey: string;
   negligiblePercent: number;
 };
@@ -170,7 +172,7 @@ function contextMatches(
     context.teamData === current.teamData &&
     context.relicCatalog === current.relicCatalog &&
     context.damageDealerAwakenerIds === current.damageDealerAwakenerIds &&
-    context.holdingsKey === current.holdingsKey &&
+    context.rankingStateKey === current.rankingStateKey &&
     context.inputsKey === current.inputsKey &&
     context.negligiblePercent === current.negligiblePercent
   );
@@ -275,15 +277,35 @@ export function useRelicRanking({
     () => sortRelicHoldings(holdings),
     [holdings],
   );
-  const holdingsKey = relicHoldingsKey(canonicalHoldings);
   const inputsKey = inputsKeyOf(accountLevel, ownedPosseCount, hsr);
+  const rankingStateKey = useMemo(() => {
+    if (teamData == null || relicCatalog == null) return "";
+    const { applyContext } = createRelicRankingContext(
+      teamData,
+      damageDealerAwakenerIds,
+    );
+    return relicRankingStateKey({
+      catalog: relicCatalog,
+      holdings: canonicalHoldings,
+      applyContext,
+      inputs: { accountLevel, ownedPosseCount, hsr },
+    });
+  }, [
+    teamData,
+    relicCatalog,
+    damageDealerAwakenerIds,
+    canonicalHoldings,
+    accountLevel,
+    ownedPosseCount,
+    hsr,
+  ]);
   const currentContext = useMemo<RequestContext | null>(() => {
     if (teamData == null || relicCatalog == null) return null;
     return {
       teamData,
       relicCatalog,
       damageDealerAwakenerIds,
-      holdingsKey,
+      rankingStateKey,
       inputsKey,
       negligiblePercent,
     };
@@ -291,7 +313,7 @@ export function useRelicRanking({
     teamData,
     relicCatalog,
     damageDealerAwakenerIds,
-    holdingsKey,
+    rankingStateKey,
     inputsKey,
     negligiblePercent,
   ]);
@@ -391,7 +413,12 @@ export function useRelicRanking({
       if (message.baselineTotal != null && plan.baselineTotal == null) {
         plan.baselineTotal = message.baselineTotal;
         mirrorRef.current.set(
-          `${plan.outputsKey}|${relicHoldingsKey(plan.holdings)}`,
+          `${plan.outputsKey}|${relicDamageStateKey({
+            catalog: plan.context.relicCatalog,
+            holdings: plan.holdings,
+            applyContext: plan.applyContext,
+            inputs: plan.inputs,
+          })}`,
           message.baselineTotal,
         );
       }
@@ -412,7 +439,12 @@ export function useRelicRanking({
             member,
           );
           mirrorRef.current.set(
-            `${plan.outputsKey}|${relicHoldingsKey(resultingHoldings)}`,
+            `${plan.outputsKey}|${relicDamageStateKey({
+              catalog: plan.context.relicCatalog,
+              holdings: resultingHoldings,
+              applyContext: plan.applyContext,
+              inputs: plan.inputs,
+            })}`,
             row.total,
           );
         }
@@ -519,7 +551,12 @@ export function useRelicRanking({
       );
       for (const candidate of eligible) {
         if (skippedKeys.has(candidate.candidateKey)) continue;
-        const key = `${outputsKey}|${relicHoldingsKey(candidate.resultingHoldings)}`;
+        const key = `${outputsKey}|${relicDamageStateKey({
+          catalog: relicCatalog,
+          holdings: candidate.resultingHoldings,
+          applyContext,
+          inputs,
+        })}`;
         const cached = mirrorRef.current.get(key);
         if (cached != null) {
           rows.set(candidate.candidateKey, cached);
@@ -537,7 +574,12 @@ export function useRelicRanking({
       }
       const missing = [...missingByRepresentative.values()];
       const baselineCached = mirrorRef.current.get(
-        `${outputsKey}|${relicHoldingsKey(normalizedHoldings)}`,
+        `${outputsKey}|${relicDamageStateKey({
+          catalog: relicCatalog,
+          holdings: normalizedHoldings,
+          applyContext,
+          inputs,
+        })}`,
       );
 
       const plan: SweepPlan = {
@@ -791,6 +833,13 @@ export function useRelicRanking({
     } else if (!autoUpdate) {
       // Manual mode: context changes must not trigger a sweep on their own.
       return;
+    } else if (
+      outcome != null &&
+      contextMatches(outcome.context, currentContext)
+    ) {
+      // Holdings changed without changing damage state or damage-set points
+      // (e.g. a support relic in a non-damage set): results are unchanged.
+      return;
     }
 
     const handle = setTimeout(() => {
@@ -809,6 +858,7 @@ export function useRelicRanking({
     accountLevel,
     ownedPosseCount,
     hsr,
+    outcome,
     requestSweep,
   ]);
 

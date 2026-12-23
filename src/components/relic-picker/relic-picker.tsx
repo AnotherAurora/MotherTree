@@ -3,13 +3,23 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
 import Link from "next/link";
-import { AlertTriangle, ChevronDown, ChevronRight, Upload } from "lucide-react";
-import { RelicTeamBuilder } from "@/components/relic-picker/relic-team-builder";
+import { AlertTriangle, ChevronDown, ChevronRight } from "lucide-react";
+import {
+  RelicSetCards,
+  type RelicCardMeta,
+  type RelicSetFallbackDescriptions,
+} from "@/components/relic-picker/relic-set-cards";
+import {
+  RelicTeamBuilder,
+  RelicTeamSetup,
+} from "@/components/relic-picker/relic-team-builder";
 import { useNativeChangeCommit } from "@/components/relic-picker/use-native-change-commit";
 import { useRelicRanking } from "@/components/relic-picker/use-relic-ranking";
 import { RelicTile } from "@/components/relics/relic-tile";
@@ -44,13 +54,12 @@ import {
   type RelicRankingRow,
 } from "@/lib/path-carver/relic-candidates";
 import {
+  buildRelicSetCards,
   computeRelicSetCandidateHints,
   RELIC_TIER_DISPLAY_ORDER,
   relicSetPointsForHoldings,
-  relicSetSummaries,
   type RelicCatalog,
   type RelicCatalogEntry,
-  type RelicSetSummary,
 } from "@/lib/path-carver/relic-manifestations";
 import { resolveRelicTooltipRows } from "@/lib/path-carver/relic-tooltip";
 import type { AnchoredAwakenerState } from "@/lib/path-carver/types";
@@ -66,12 +75,7 @@ import { cn } from "@/lib/utils";
 type RelicPickerProps = {
   awakenerOptions: PublicAwakenerOption[];
   gearOptions: SimulatorGearOptions;
-};
-
-type RelicCardMeta = {
-  /** Multi-line `value tag` text for the native tooltip. */
-  tooltip: string;
-  skeydbUrl?: string;
+  realmNameById: Record<number, string>;
 };
 
 const MIN_OWNED_POSSE_COUNT = 1;
@@ -176,6 +180,8 @@ function RankedRelicButton({
   showPercent,
   percentIncrease,
   setHint,
+  setName,
+  groupNote,
   widthClass,
   onAdd,
 }: {
@@ -187,6 +193,8 @@ function RankedRelicButton({
   showPercent: boolean;
   percentIncrease: number | null;
   setHint?: string | null;
+  setName?: string | null;
+  groupNote?: string | null;
   widthClass: string;
   onAdd: (entry: RelicCatalogEntry, tier: RelicTier) => void;
 }) {
@@ -194,14 +202,20 @@ function RankedRelicButton({
     replacedTier != null
       ? `Upgrade to ${tier} ${entry.name}`
       : `Add ${tier} ${entry.name}`;
-  const title = [meta?.tooltip, setHint].filter(Boolean).join("\n");
+  const setLine = setName ? `Set: ${setName}` : null;
+  const title = [meta?.tooltip, setLine, setHint, groupNote]
+    .filter(Boolean)
+    .join("\n");
+  const ariaLabel = [actionLabel, setLine, setHint, groupNote]
+    .filter(Boolean)
+    .join(" — ");
   return (
     <button
       type="button"
       onClick={() => onAdd(entry, tier)}
       disabled={disabled}
       title={title || actionLabel}
-      aria-label={setHint ? `${actionLabel} — ${setHint}` : actionLabel}
+      aria-label={ariaLabel}
       onContextMenu={(event) => {
         if (!meta?.skeydbUrl) return;
         event.preventDefault();
@@ -221,6 +235,11 @@ function RankedRelicButton({
         iconScale={0.78}
         alt={entry.name}
       />
+      {setName && (
+        <span className="max-w-full text-center text-[11px] font-medium leading-snug text-[var(--mt-ink)]">
+          {setName}
+        </span>
+      )}
       {setHint && (
         <span className="max-w-full text-center text-[10px] font-medium leading-tight text-[var(--mt-ember-deep)]">
           {setHint}
@@ -237,9 +256,28 @@ type DisplayRelicGroup = {
   members: RelicRankingRow[];
 };
 
+type RankedDisplayItem = {
+  row: RelicRankingRow;
+  groupSize: number;
+};
+
+/** One contiguous horizontal run of a group's cards, in list-relative pixels. */
+type RankedGroupBoard = {
+  key: string;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+};
+
+const GROUP_BOARD_PADDING = 4;
+const GROUP_BOARD_SAME_ROW_TOLERANCE = 4;
+const GROUP_BOARD_RUN_GAP = 16;
+
 export function RelicPicker({
   awakenerOptions,
   gearOptions,
+  realmNameById,
 }: RelicPickerProps) {
   const [slots, setSlots] = useState<SlotState[]>(() => createEmptySlots());
   const [anchoredAwakeners, setAnchoredAwakeners] = useState<
@@ -398,7 +436,9 @@ export function RelicPicker({
   // Awakeners on the team that have no verified ATM rows yet (still usable, but
   // their relic results may be incomplete).
   const unsupportedSelectedNames = useMemo(() => {
-    const byId = new Map(awakenerOptions.map((option) => [option.value, option]));
+    const byId = new Map(
+      awakenerOptions.map((option) => [option.value, option]),
+    );
     const seen = new Set<number>();
     const names: string[] = [];
     for (const slot of slots) {
@@ -561,7 +601,7 @@ export function RelicPicker({
     );
   }
 
-  function handleRemoveRelic(relicId: number) {
+  function handleStepDownRelic(relicId: number) {
     setHoldings((prev) => deselectRelicHolding(prev, relicId));
   }
 
@@ -592,31 +632,188 @@ export function RelicPicker({
     return groups;
   }, [rankedRows]);
 
-  const relicSetSummaryList = useMemo<RelicSetSummary[]>(() => {
-    if (!activeTeamData || !relicCatalog) return [];
-    const { applyContext } = createRelicRankingContext(
-      activeTeamData,
-      damageDealerAwakenerIds,
-    );
-    return relicSetSummaries(relicCatalog, visibleHoldings, applyContext);
-  }, [activeTeamData, relicCatalog, damageDealerAwakenerIds, visibleHoldings]);
+  // Flatten groups so every card is an ordinary flex item: grouped cards keep
+  // their normal grid slot and wrap naturally instead of shifting neighbours.
+  const displayItems = useMemo<RankedDisplayItem[]>(() => {
+    const items: RankedDisplayItem[] = [];
+    for (const group of displayGroups) {
+      for (const row of group.members) {
+        items.push({ row, groupSize: group.members.length });
+      }
+    }
+    return items;
+  }, [displayGroups]);
+
+  const rankedListRef = useRef<HTMLUListElement | null>(null);
+  const rankedCardRefs = useRef(new Map<string, HTMLLIElement>());
+  const [groupBoards, setGroupBoards] = useState<RankedGroupBoard[]>([]);
+
+  useLayoutEffect(() => {
+    const list = rankedListRef.current;
+    if (!list) {
+      setGroupBoards((prev) => (prev.length === 0 ? prev : []));
+      return;
+    }
+
+    const measure = () => {
+      const listRect = list.getBoundingClientRect();
+      const next: RankedGroupBoard[] = [];
+
+      for (const group of displayGroups) {
+        if (group.members.length < 2) continue;
+        const boxes: {
+          key: string;
+          left: number;
+          top: number;
+          right: number;
+          bottom: number;
+        }[] = [];
+        for (const member of group.members) {
+          const el = rankedCardRefs.current.get(member.candidateKey);
+          if (!el) continue;
+          const rect = el.getBoundingClientRect();
+          boxes.push({
+            key: member.candidateKey,
+            left: rect.left - listRect.left,
+            top: rect.top - listRect.top,
+            right: rect.right - listRect.left,
+            bottom: rect.bottom - listRect.top,
+          });
+        }
+        if (boxes.length < 2) continue;
+
+        boxes.sort((a, b) => a.top - b.top || a.left - b.left);
+        const rows: (typeof boxes)[] = [];
+        for (const box of boxes) {
+          const row = rows.find(
+            (candidate) =>
+              Math.abs(candidate[0]!.top - box.top) <=
+              GROUP_BOARD_SAME_ROW_TOLERANCE,
+          );
+          if (row) row.push(box);
+          else rows.push([box]);
+        }
+
+        let runIndex = 0;
+        for (const row of rows) {
+          row.sort((a, b) => a.left - b.left);
+          let run: typeof boxes | null = null;
+          let runRight = -Infinity;
+          const emitRun = () => {
+            if (!run || run.length === 0) return;
+            let left = Infinity;
+            let top = Infinity;
+            let right = -Infinity;
+            let bottom = -Infinity;
+            for (const item of run) {
+              left = Math.min(left, item.left);
+              top = Math.min(top, item.top);
+              right = Math.max(right, item.right);
+              bottom = Math.max(bottom, item.bottom);
+            }
+            next.push({
+              key: `${group.representativeKey}-${runIndex++}`,
+              left: left - GROUP_BOARD_PADDING,
+              top: top - GROUP_BOARD_PADDING,
+              width: right - left + GROUP_BOARD_PADDING * 2,
+              height: bottom - top + GROUP_BOARD_PADDING * 2,
+            });
+            run = null;
+          };
+          for (const box of row) {
+            if (run != null && box.left <= runRight + GROUP_BOARD_RUN_GAP) {
+              run.push(box);
+              runRight = Math.max(runRight, box.right);
+            } else {
+              emitRun();
+              run = [box];
+              runRight = box.right;
+            }
+          }
+          emitRun();
+        }
+      }
+
+      setGroupBoards((prev) => {
+        if (
+          prev.length === next.length &&
+          prev.every(
+            (board, index) =>
+              board.key === next[index]!.key &&
+              Math.abs(board.left - next[index]!.left) < 0.5 &&
+              Math.abs(board.top - next[index]!.top) < 0.5 &&
+              Math.abs(board.width - next[index]!.width) < 0.5 &&
+              Math.abs(board.height - next[index]!.height) < 0.5,
+          )
+        ) {
+          return prev;
+        }
+        return next;
+      });
+    };
+
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [displayItems, displayGroups]);
+
+  const rankingApplyContext = useMemo(() => {
+    if (!activeTeamData) return null;
+    return createRelicRankingContext(activeTeamData, damageDealerAwakenerIds)
+      .applyContext;
+  }, [activeTeamData, damageDealerAwakenerIds]);
+
+  const relicSetCardsResult = useMemo(() => {
+    if (!relicCatalog || !rankingApplyContext) return null;
+    return buildRelicSetCards({
+      catalog: relicCatalog,
+      holdings: visibleHoldings,
+      applyContext: rankingApplyContext,
+    });
+  }, [relicCatalog, visibleHoldings, rankingApplyContext]);
+
+  const relicSetFallbackDescriptions =
+    useMemo<RelicSetFallbackDescriptions>(() => {
+      const map = new Map<number, Readonly<Record<number, string>>>();
+      for (const set of relicCatalog?.sets ?? []) {
+        const byRequirement: Record<number, string> = {};
+        for (const bonus of set.bonuses) {
+          const labels = bonus.manifestations
+            .map((row) => row.metadata?.trim())
+            .filter((label): label is string => Boolean(label));
+          if (labels.length > 0) {
+            byRequirement[bonus.relicRequirement] = labels.join(" · ");
+          }
+        }
+        map.set(set.setId, byRequirement);
+      }
+      return map;
+    }, [relicCatalog]);
+
+  const setNameBySetId = useMemo(
+    () =>
+      new Map((relicCatalog?.sets ?? []).map((set) => [set.setId, set.name])),
+    [relicCatalog],
+  );
+
+  const setNameForEntry = (entry: RelicCatalogEntry): string | null =>
+    entry.relicSetId != null
+      ? (setNameBySetId.get(entry.relicSetId) ?? null)
+      : null;
 
   const relicSetHintByCandidateKey = useMemo(() => {
     const hints = new Map<string, string>();
-    if (!activeTeamData || !relicCatalog) return hints;
-    const { applyContext } = createRelicRankingContext(
-      activeTeamData,
-      damageDealerAwakenerIds,
-    );
+    if (!relicCatalog || !rankingApplyContext) return hints;
     const beforePoints = relicSetPointsForHoldings(
       relicCatalog,
       visibleHoldings,
-      applyContext,
+      rankingApplyContext,
     );
     const hintFor = (entry: RelicCatalogEntry, tier: RelicTier): string =>
       computeRelicSetCandidateHints({
         catalog: relicCatalog,
-        applyContext,
+        applyContext: rankingApplyContext,
         holdings: visibleHoldings,
         candidate: { relicId: entry.relicId, tier },
         beforePoints,
@@ -638,9 +835,8 @@ export function RelicPicker({
     }
     return hints;
   }, [
-    activeTeamData,
     relicCatalog,
-    damageDealerAwakenerIds,
+    rankingApplyContext,
     visibleHoldings,
     rankedRows,
     negligible,
@@ -667,35 +863,22 @@ export function RelicPicker({
 
   return (
     <div className="space-y-6">
-      {!hasFourAwakeners && (
-        <div className="flex flex-col gap-4 rounded-xl border border-[rgb(185_28_28_/_0.35)] bg-[var(--mt-surface-strong)] p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
-          <div className="space-y-1">
-            <p className="text-xs font-medium uppercase tracking-wide text-[var(--mt-ink-muted)]">
-              Step 1
-            </p>
-            <p className="font-[family-name:var(--font-mother-display)] text-xl font-semibold text-[var(--mt-ink)]">
-              Import your team
-            </p>
-            <p className="max-w-xl text-sm text-[var(--mt-ink-muted)]">
-              Paste your in-game{" "}
-              <code className="rounded bg-[rgb(42_28_22_/_0.08)] px-1 text-xs">
-                @@…@@
-              </code>{" "}
-              code to load awakeners, wheels, covenants, and posse.
-            </p>
-          </div>
-          <Button
-            type="button"
-            size="lg"
-            onClick={() => setImportOpen(true)}
-            disabled={importing}
-            className="shrink-0 bg-[var(--mt-ember)] text-[rgb(255_248_240)] hover:bg-[var(--mt-ember-deep)] focus-visible:ring-[var(--mt-ember)]"
-          >
-            <Upload aria-hidden="true" className="h-4 w-4" />
-            {importing ? "Importing…" : "Import team"}
-          </Button>
-        </div>
-      )}
+      <RelicTeamSetup
+        gearOptions={gearOptions}
+        posseId={posseId}
+        onPosseChange={setPosseId}
+        accountLevelText={accountLevelText}
+        onAccountLevelTextChange={setAccountLevelText}
+        onCommitAccountLevel={commitAccountLevel}
+        ownedPosseText={ownedPosseText}
+        onOwnedPosseTextChange={setOwnedPosseText}
+        onCommitOwnedPosseCount={commitOwnedPosseCount}
+        hsr={hsr}
+        onHsrChange={setHsr}
+        importing={importing}
+        onImportOpen={() => setImportOpen(true)}
+        showImportGuidance={!hasFourAwakeners}
+      />
 
       {hasAwakener && !hasDamageDealer && (
         <div
@@ -736,6 +919,16 @@ export function RelicPicker({
           </div>
         </div>
       )}
+
+      <RelicTeamBuilder
+        slots={slots}
+        anchoredAwakeners={anchoredAwakeners}
+        awakenerOptions={awakenerOptions}
+        gearOptions={gearOptions}
+        onSlotsChange={setSlots}
+        onAnchoredChange={setAnchoredAwakeners}
+        highlightDamageDealer={hasAwakener && !hasDamageDealer}
+      />
 
       <div
         role="note"
@@ -805,428 +998,374 @@ export function RelicPicker({
         )}
       </div>
 
-      <div className="rounded-xl border border-[var(--mt-border)] bg-[var(--mt-surface)] p-4 text-center">
-        <p className="text-xs font-medium uppercase tracking-wide text-[var(--mt-ink-muted)]">
-Total Burst Damage Approximation
-        </p>
-        <p className="mt-1 text-3xl font-semibold tabular-nums text-[var(--mt-ink)]">
-          {baselineTotal == null || !hasDamageDealer
-            ? "—"
-            : formatTotal(baselineTotal)}
-        </p>
-        {teamError && <p className="mt-2 text-xs text-red-600">{teamError}</p>}
-        {rankingError && (
-          <p className="mt-2 text-xs text-red-600">{rankingError}</p>
-        )}
-        {importWarning && (
-          <p className="mt-2 text-xs text-amber-700">{importWarning}</p>
-        )}
-      </div>
-
-      {relicCatalog && (
-        <div className="rounded-xl border border-[var(--mt-border)] bg-[var(--mt-surface)] p-4">
-          <p className="text-xs font-medium uppercase tracking-wide text-[var(--mt-ink-muted)]">
-            Relic Sets
-          </p>
-          {!activeTeamData ? (
-            <p className="mt-2 text-sm text-[var(--mt-ink-muted)]">
-              Select a team to track relic set points.
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px] lg:items-start xl:grid-cols-[minmax(0,1fr)_420px]">
+        <div className="min-w-0 space-y-6">
+          <div className="rounded-xl border border-[var(--mt-border)] bg-[var(--mt-surface)] p-4 text-center">
+            <p className="text-xs font-medium uppercase tracking-wide text-[var(--mt-ink-muted)]">
+              Total Burst Damage Approximation
             </p>
-          ) : relicSetSummaryList.length === 0 ? (
-            <p className="mt-2 text-sm text-[var(--mt-ink-muted)]">
-              No relic sets active yet.
+            <p className="mt-1 text-3xl font-semibold tabular-nums text-[var(--mt-ink)]">
+              {baselineTotal == null || !hasDamageDealer
+                ? "—"
+                : formatTotal(baselineTotal)}
             </p>
-          ) : (
-            <ul className="mt-3 flex flex-wrap gap-2">
-              {relicSetSummaryList.map((summary) => {
-                const pointsLabel =
-                  summary.nextBreakpoint != null
-                    ? `${summary.points}/${summary.nextBreakpoint}`
-                    : `${summary.points} pts`;
-                const stateLabel =
-                  summary.activeBreakpoint === 6
-                    ? "6-set active"
-                    : summary.activeBreakpoint === 3
-                      ? "3-set active"
-                      : summary.nextBreakpoint != null
-                        ? `Next ${summary.nextBreakpoint}-set`
-                        : "No bonus yet";
-                return (
-                  <li
-                    key={summary.setId}
-                    title={
-                      summary.effectEnabled
-                        ? undefined
-                        : "Set effect disabled (not a damage set or realm gate unmet)"
-                    }
-                    className={cn(
-                      "flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs",
-                      summary.effectEnabled
-                        ? "border-[var(--mt-border)] bg-[rgb(255_245_235_/_0.55)] text-[var(--mt-ink)]"
-                        : "border-[var(--mt-border)] bg-[rgb(255_245_235_/_0.25)] text-[var(--mt-ink-muted)]",
-                    )}
-                  >
-                    <span className="font-medium">{summary.name}</span>
-                    <span className="tabular-nums">{pointsLabel}</span>
-                    <span
-                      className={cn(
-                        "rounded-full px-1.5 py-0.5 text-[10px] font-medium",
-                        summary.activeBreakpoint != null && summary.effectEnabled
-                          ? "bg-[rgb(185_28_28_/_0.1)] text-[var(--mt-ember-deep)]"
-                          : "bg-[rgb(42_28_22_/_0.08)] text-[var(--mt-ink-muted)]",
-                      )}
-                    >
-                      {stateLabel}
-                    </span>
-                    {!summary.effectEnabled && (
-                      <span className="text-[10px] text-[var(--mt-ink-muted)]">
-                        effect off
-                      </span>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </div>
-      )}
-
-      <div
-        className={cn(
-          "relative rounded-xl border border-[var(--mt-border)] bg-[var(--mt-surface)] p-4",
-          impactLoading && "min-h-[13rem]",
-        )}
-      >
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <p className="text-xs font-medium uppercase tracking-wide text-[var(--mt-ink-muted)]">
-            Relic Impact (by Total Damage %)
-          </p>
-          <div className="flex items-center gap-3">
-            <label
-              className="flex cursor-pointer items-center gap-2 text-xs font-medium text-[var(--mt-ink)]"
-              title="Automatically recalculate relic impact on every change"
-            >
-              <input
-                type="checkbox"
-                role="switch"
-                checked={autoUpdate}
-                onChange={(event) => setAutoUpdate(event.target.checked)}
-                className="h-4 w-4 rounded border-[var(--mt-border)] accent-[var(--mt-ember)]"
-              />
-              Auto-update
-            </label>
-            {!autoUpdate && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={recalculate}
-                disabled={calculateDisabled}
-                title="Calculate relic impact for the current team"
-                className="border-[var(--mt-border)] bg-[rgb(255_245_235_/_0.55)] text-[var(--mt-ink)] hover:bg-[rgb(255_245_235_/_0.9)] focus-visible:ring-[var(--mt-ember)]"
-              >
-                Calculate
-              </Button>
+            {teamError && (
+              <p className="mt-2 text-xs text-red-600">{teamError}</p>
+            )}
+            {rankingError && (
+              <p className="mt-2 text-xs text-red-600">{rankingError}</p>
+            )}
+            {importWarning && (
+              <p className="mt-2 text-xs text-amber-700">{importWarning}</p>
             )}
           </div>
-        </div>
 
-        {rankedRows.length > 0 && (
-          <p className="mt-1 text-xs text-[var(--mt-ink-muted)]">
-            Hover a relic for its resolved effects · Right-click to open it on
-            SKeyDB.
-          </p>
-        )}
-
-        {stale && !rankingBusy && (
-          <p className="mt-2 text-xs text-amber-700">
-            Selections changed — press Calculate to update percentages and
-            totals.
-          </p>
-        )}
-        {manualPreview && (
-          <p className="mt-2 text-xs text-[var(--mt-ink-muted)]">
-            Select relics freely, then press Calculate to compute impact and
-            percentages.
-          </p>
-        )}
-
-        {!hasAwakener ? (
-          <p className="mt-3 text-sm text-[var(--mt-ink-muted)]">
-            Select at least one Awakener to compare relics.
-          </p>
-        ) : !relicCatalog ? (
-          catalogError ? (
-            <div className="mt-3 space-y-2 text-sm">
-              <p role="alert" className="text-red-600">
-                Could not load relic catalog: {catalogError}
+          <div
+            className={cn(
+              "relative rounded-xl border border-[var(--mt-border)] bg-[var(--mt-surface)] p-4",
+              impactLoading && "min-h-[13rem]",
+            )}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+              <p className="text-xs font-medium uppercase tracking-wide text-[var(--mt-ink-muted)]">
+                Relic Impact (by Total Damage %)
               </p>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={retryRelicCatalog}
-                className="border-[var(--mt-border)] bg-[rgb(255_245_235_/_0.55)] text-[var(--mt-ink)] hover:bg-[rgb(255_245_235_/_0.9)] focus-visible:ring-[var(--mt-ember)]"
-              >
-                Retry
-              </Button>
-            </div>
-          ) : (
-            <p className="mt-3 text-sm text-[var(--mt-ink-muted)]">
-              Loading relic catalog...
-            </p>
-          )
-        ) : !hasDamageDealer ? (
-          <p className="mt-3 text-sm text-[var(--mt-ink-muted)]">
-            Select a Damage Dealer to compare relic impact.
-          </p>
-        ) : rankedRows.length > 0 ? (
-          <ul className="mt-3 flex flex-wrap gap-3">
-            {displayGroups.map((group) => {
-              const first = group.members[0];
-              if (first == null) return null;
-              if (group.members.length === 1) {
-                return (
-                  <li key={first.candidateKey} className="w-16">
-                    <RankedRelicButton
-                      entry={first.entry}
-                      tier={first.tier}
-                      replacedTier={first.replacedTier}
-                      meta={relicCardMeta.get(
-                        relicVariantKey(first.entry.relicId, first.tier),
-                      )}
-                      disabled={rankingBusy}
-                      showPercent
-                      percentIncrease={first.percentIncrease}
-                      setHint={relicSetHintByCandidateKey.get(first.candidateKey)}
-                      widthClass="w-full"
-                      onAdd={handleAddRelic}
-                    />
-                  </li>
-                );
-              }
-              return (
-                <li
-                  key={`group-${group.representativeKey}`}
-                  role="group"
-                  aria-label={`${group.members.length} relics with the same effect`}
-                  className="flex w-fit flex-col items-center gap-1 rounded-md border border-[var(--mt-border)] bg-[rgb(255_245_235_/_0.4)] p-1"
+              <div className="flex items-center gap-3">
+                <label
+                  className="flex cursor-pointer items-center gap-2 text-xs font-medium text-[var(--mt-ink)]"
+                  title="Automatically recalculate relic impact on every change"
                 >
-                  <span className="text-xs font-medium tabular-nums text-[var(--mt-ember-deep)]">
-                    {formatPercent(group.percentIncrease)}
-                  </span>
-                  <div className="flex flex-wrap gap-1">
-                    {group.members.map((row) => (
-                      <RankedRelicButton
-                        key={row.candidateKey}
-                        entry={row.entry}
-                        tier={row.tier}
-                        replacedTier={row.replacedTier}
-                        meta={relicCardMeta.get(
-                          relicVariantKey(row.entry.relicId, row.tier),
-                        )}
-                        disabled={rankingBusy}
-                        showPercent={false}
-                        percentIncrease={row.percentIncrease}
-                        setHint={relicSetHintByCandidateKey.get(row.candidateKey)}
-                        widthClass="w-16"
-                        onAdd={handleAddRelic}
-                      />
-                    ))}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        ) : visibleRanking && !rankingBusy ? (
-          <p className="mt-3 text-sm text-[var(--mt-ink-muted)]">
-            {negligible.length > 0
-              ? "All remaining damage relics are negligible."
-              : "No eligible damage relics for this team."}
-          </p>
-        ) : !visibleRanking && !rankingBusy ? (
-          <p className="mt-3 text-sm text-[var(--mt-ink-muted)]">
-            Press Calculate to see relic impact.
-          </p>
-        ) : null}
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    checked={autoUpdate}
+                    onChange={(event) => setAutoUpdate(event.target.checked)}
+                    className="h-4 w-4 rounded border-[var(--mt-border)] accent-[var(--mt-ember)]"
+                  />
+                  Auto-update
+                </label>
+                {!autoUpdate && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={recalculate}
+                    disabled={calculateDisabled}
+                    title="Calculate relic impact for the current team"
+                    className="border-[var(--mt-border)] bg-[rgb(255_245_235_/_0.55)] text-[var(--mt-ink)] hover:bg-[rgb(255_245_235_/_0.9)] focus-visible:ring-[var(--mt-ember)]"
+                  >
+                    Calculate
+                  </Button>
+                )}
+              </div>
+            </div>
 
-        {impactLoading && (
-          <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 rounded-xl bg-[var(--mt-surface)]">
-            <ScammingLoader size="lg" />
-            {computing && progress && (
-              <p className="text-xs text-[var(--mt-ink-muted)]">
-                {progress.done}/{progress.total} evaluated
+            {rankedRows.length > 0 && (
+              <p className="mt-1 text-xs text-[var(--mt-ink-muted)]">
+                Hover a relic for its resolved effects · Right-click to open it
+                on SKeyDB.
               </p>
+            )}
+
+            {stale && !rankingBusy && (
+              <p className="mt-2 text-xs text-amber-700">
+                Selections changed — press Calculate to update percentages and
+                totals.
+              </p>
+            )}
+            {manualPreview && (
+              <p className="mt-2 text-xs text-[var(--mt-ink-muted)]">
+                Select relics freely, then press Calculate to compute impact and
+                percentages.
+              </p>
+            )}
+
+            {!hasAwakener ? (
+              <p className="mt-3 text-sm text-[var(--mt-ink-muted)]">
+                Select at least one Awakener to compare relics.
+              </p>
+            ) : !relicCatalog ? (
+              catalogError ? (
+                <div className="mt-3 space-y-2 text-sm">
+                  <p role="alert" className="text-red-600">
+                    Could not load relic catalog: {catalogError}
+                  </p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={retryRelicCatalog}
+                    className="border-[var(--mt-border)] bg-[rgb(255_245_235_/_0.55)] text-[var(--mt-ink)] hover:bg-[rgb(255_245_235_/_0.9)] focus-visible:ring-[var(--mt-ember)]"
+                  >
+                    Retry
+                  </Button>
+                </div>
+              ) : (
+                <p className="mt-3 text-sm text-[var(--mt-ink-muted)]">
+                  Loading relic catalog...
+                </p>
+              )
+            ) : !hasDamageDealer ? (
+              <p className="mt-3 text-sm text-[var(--mt-ink-muted)]">
+                Select a Damage Dealer to compare relic impact.
+              </p>
+            ) : rankedRows.length > 0 ? (
+              <div className="relative mt-3">
+                {groupBoards.map((board) => (
+                  <div
+                    key={board.key}
+                    aria-hidden="true"
+                    className="pointer-events-none absolute z-0 rounded-md border border-[var(--mt-border)] bg-[rgb(255_245_235_/_0.4)]"
+                    style={{
+                      left: board.left,
+                      top: board.top,
+                      width: board.width,
+                      height: board.height,
+                    }}
+                  />
+                ))}
+                <ul
+                  ref={rankedListRef}
+                  className="relative z-10 flex flex-wrap gap-3"
+                >
+                  {displayItems.map(({ row, groupSize }) => {
+                    const candidateKey = row.candidateKey;
+                    return (
+                      <li
+                        key={candidateKey}
+                        ref={(el) => {
+                          if (el) rankedCardRefs.current.set(candidateKey, el);
+                          else rankedCardRefs.current.delete(candidateKey);
+                        }}
+                        className="w-[76px]"
+                      >
+                        <RankedRelicButton
+                          entry={row.entry}
+                          tier={row.tier}
+                          replacedTier={row.replacedTier}
+                          meta={relicCardMeta.get(
+                            relicVariantKey(row.entry.relicId, row.tier),
+                          )}
+                          disabled={rankingBusy}
+                          showPercent
+                          percentIncrease={row.percentIncrease}
+                          setHint={relicSetHintByCandidateKey.get(candidateKey)}
+                          setName={setNameForEntry(row.entry)}
+                          groupNote={
+                            groupSize > 1
+                              ? `${groupSize} relics with the same effect`
+                              : null
+                          }
+                          widthClass="w-full"
+                          onAdd={handleAddRelic}
+                        />
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ) : visibleRanking && !rankingBusy ? (
+              <p className="mt-3 text-sm text-[var(--mt-ink-muted)]">
+                {negligible.length > 0
+                  ? "All remaining damage relics are negligible."
+                  : "No eligible damage relics for this team."}
+              </p>
+            ) : !visibleRanking && !rankingBusy ? (
+              <p className="mt-3 text-sm text-[var(--mt-ink-muted)]">
+                Press Calculate to see relic impact.
+              </p>
+            ) : null}
+
+            {impactLoading && (
+              <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 rounded-xl bg-[var(--mt-surface)]">
+                <ScammingLoader size="lg" />
+                {computing && progress && (
+                  <p className="text-xs text-[var(--mt-ink-muted)]">
+                    {progress.done}/{progress.total} evaluated
+                  </p>
+                )}
+              </div>
             )}
           </div>
-        )}
-      </div>
 
-      <div className="rounded-xl border border-[var(--mt-border)] bg-[var(--mt-surface)] p-4">
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <button
-            type="button"
-            aria-expanded={negligibleOpen}
-            aria-controls="negligible-relics-content"
-            onClick={() => setNegligibleOpen((open) => !open)}
-            className="flex items-center gap-1 text-xs font-medium uppercase tracking-wide text-[var(--mt-ink-muted)] hover:text-[var(--mt-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--mt-ember)]"
-          >
-            {negligibleOpen ? (
-              <ChevronDown aria-hidden="true" className="h-4 w-4" />
-            ) : (
-              <ChevronRight aria-hidden="true" className="h-4 w-4" />
-            )}
-            Negligible Relics ({negligible.length})
-          </button>
-          <label
-            className="flex items-center gap-2 text-xs font-medium text-[var(--mt-ink)]"
-            title="Relics at or below this Total Damage % move here and are skipped in later calculations"
-          >
-            Ignore ≤
-            <Input
-              ref={negligiblePercentInputRef}
-              type="number"
-              min={MIN_NEGLIGIBLE_PERCENT}
-              max={MAX_NEGLIGIBLE_PERCENT}
-              step={0.1}
-              autoComplete="off"
-              aria-label="Negligible relic threshold percent"
-              value={negligiblePercentText}
-              onChange={(event) =>
-                setNegligiblePercentText(event.target.value)
-              }
-              onBlur={(event) =>
-                commitNegligiblePercent(event.currentTarget.value)
-              }
-              onKeyDown={(event) => {
-                if (event.key === "Enter") event.currentTarget.blur();
-              }}
-              className="w-20 border-[var(--mt-border)] bg-[rgb(255_245_235_/_0.55)] text-[var(--mt-ink)] focus-visible:ring-[var(--mt-ember)]"
-            />
-            %
-          </label>
-        </div>
-        {negligibleOpen && (
-          <div id="negligible-relics-content">
-            {negligible.length === 0 ? (
-              <p className="mt-3 text-sm text-[var(--mt-ink-muted)]">
-                No negligible relics.
-              </p>
-            ) : (
-              <ul className="mt-3 flex flex-wrap gap-3">
-                {negligible.map((row) => (
-                  <li
-                    key={relicCandidateKey({
-                      relicId: row.entry.relicId,
-                      tier: row.tier,
-                      replacedTier: row.replacedTier,
-                    })}
-                    className="w-16"
-                  >
-                    <RankedRelicButton
-                      entry={row.entry}
-                      tier={row.tier}
-                      replacedTier={row.replacedTier}
-                      meta={relicCardMeta.get(
-                        relicVariantKey(row.entry.relicId, row.tier),
-                      )}
-                      disabled={rankingBusy}
-                      showPercent={false}
-                      percentIncrease={row.percentIncrease}
-                      setHint={relicSetHintByCandidateKey.get(
-                        relicCandidateKey({
+          <div className="rounded-xl border border-[var(--mt-border)] bg-[var(--mt-surface)] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+              <button
+                type="button"
+                aria-expanded={negligibleOpen}
+                aria-controls="negligible-relics-content"
+                onClick={() => setNegligibleOpen((open) => !open)}
+                className="flex items-center gap-1 text-xs font-medium uppercase tracking-wide text-[var(--mt-ink-muted)] hover:text-[var(--mt-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--mt-ember)]"
+              >
+                {negligibleOpen ? (
+                  <ChevronDown aria-hidden="true" className="h-4 w-4" />
+                ) : (
+                  <ChevronRight aria-hidden="true" className="h-4 w-4" />
+                )}
+                Negligible Relics ({negligible.length})
+              </button>
+              <label
+                className="flex items-center gap-2 text-xs font-medium text-[var(--mt-ink)]"
+                title="Relics at or below this Total Damage % move here and are skipped in later calculations"
+              >
+                Ignore ≤
+                <Input
+                  ref={negligiblePercentInputRef}
+                  type="number"
+                  min={MIN_NEGLIGIBLE_PERCENT}
+                  max={MAX_NEGLIGIBLE_PERCENT}
+                  step={0.1}
+                  autoComplete="off"
+                  aria-label="Negligible relic threshold percent"
+                  value={negligiblePercentText}
+                  onChange={(event) =>
+                    setNegligiblePercentText(event.target.value)
+                  }
+                  onBlur={(event) =>
+                    commitNegligiblePercent(event.currentTarget.value)
+                  }
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") event.currentTarget.blur();
+                  }}
+                  className="w-20 border-[var(--mt-border)] bg-[rgb(255_245_235_/_0.55)] text-[var(--mt-ink)] focus-visible:ring-[var(--mt-ember)]"
+                />
+                %
+              </label>
+            </div>
+            {negligibleOpen && (
+              <div id="negligible-relics-content">
+                {negligible.length === 0 ? (
+                  <p className="mt-3 text-sm text-[var(--mt-ink-muted)]">
+                    No negligible relics.
+                  </p>
+                ) : (
+                  <ul className="mt-3 flex flex-wrap gap-3">
+                    {negligible.map((row) => (
+                      <li
+                        key={relicCandidateKey({
                           relicId: row.entry.relicId,
                           tier: row.tier,
                           replacedTier: row.replacedTier,
-                        }),
-                      )}
-                      widthClass="w-full"
-                      onAdd={handleAddRelic}
-                    />
-                  </li>
-                ))}
+                        })}
+                        className="w-[76px]"
+                      >
+                        <RankedRelicButton
+                          entry={row.entry}
+                          tier={row.tier}
+                          replacedTier={row.replacedTier}
+                          meta={relicCardMeta.get(
+                            relicVariantKey(row.entry.relicId, row.tier),
+                          )}
+                          disabled={rankingBusy}
+                          showPercent={false}
+                          percentIncrease={row.percentIncrease}
+                          setHint={relicSetHintByCandidateKey.get(
+                            relicCandidateKey({
+                              relicId: row.entry.relicId,
+                              tier: row.tier,
+                              replacedTier: row.replacedTier,
+                            }),
+                          )}
+                          setName={setNameForEntry(row.entry)}
+                          widthClass="w-full"
+                          onAdd={handleAddRelic}
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="rounded-xl border border-[var(--mt-border)] bg-[var(--mt-surface)] p-4">
+            <p className="text-xs font-medium uppercase tracking-wide text-[var(--mt-ink-muted)]">
+              Selected Relics ({selectedHoldings.length})
+            </p>
+            {selectedHoldings.length === 0 ? (
+              <p className="mt-2 text-sm text-[var(--mt-ink-muted)]">
+                No relics selected yet.
+              </p>
+            ) : (
+              <ul className="mt-3 flex flex-wrap gap-3">
+                {selectedHoldings.map(({ relicId, tier, entry }) => {
+                  const meta = relicCardMeta.get(
+                    relicVariantKey(relicId, tier),
+                  );
+                  const setName = setNameForEntry(entry);
+                  const setLine = setName ? `Set: ${setName}` : null;
+                  const removeLabel =
+                    tier === "Gold" ? "Remove — returns to Silver" : "Remove";
+                  const actionTitle = [removeLabel, meta?.tooltip, setLine]
+                    .filter(Boolean)
+                    .join("\n");
+                  const ariaLabel =
+                    tier === "Gold"
+                      ? `Remove ${entry.name} — returns to Silver`
+                      : `Remove ${entry.name}`;
+                  return (
+                    <li
+                      key={relicVariantKey(relicId, tier)}
+                      className="w-[76px]"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleStepDownRelic(relicId)}
+                        disabled={rankingBusy}
+                        title={actionTitle}
+                        aria-label={
+                          setLine ? `${ariaLabel} — ${setLine}` : ariaLabel
+                        }
+                        onContextMenu={(event) => {
+                          if (!meta?.skeydbUrl) return;
+                          event.preventDefault();
+                          window.open(
+                            meta.skeydbUrl,
+                            "_blank",
+                            "noopener,noreferrer",
+                          );
+                        }}
+                        className="flex w-full cursor-pointer flex-col items-center justify-center gap-1 rounded-md border border-transparent p-1 hover:border-[var(--mt-border)] hover:bg-[rgb(255_245_235_/_0.4)] focus-visible:border-[var(--mt-border)] focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        <RelicTile
+                          relicName={entry.name}
+                          tier={tier}
+                          size={56}
+                          iconScale={0.78}
+                          alt={entry.name}
+                        />
+                        {setName && (
+                          <span className="max-w-full text-center text-[9px] leading-tight text-[var(--mt-ink-muted)]">
+                            {setName}
+                          </span>
+                        )}
+                      </button>
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </div>
-        )}
-      </div>
+        </div>
 
-      <div className="rounded-xl border border-[var(--mt-border)] bg-[var(--mt-surface)] p-4">
-        <p className="text-xs font-medium uppercase tracking-wide text-[var(--mt-ink-muted)]">
-          Selected Relics ({selectedHoldings.length})
-        </p>
-        {selectedHoldings.length === 0 ? (
-          <p className="mt-2 text-sm text-[var(--mt-ink-muted)]">
-            No relics selected yet.
-          </p>
-        ) : (
-          <ul className="mt-3 flex flex-wrap gap-3">
-            {selectedHoldings.map(({ relicId, tier, entry }) => {
-              const meta = relicCardMeta.get(relicVariantKey(relicId, tier));
-              const removeLabel =
-                tier === "Gold" ? "Remove — returns to Silver" : "Remove";
-              const actionTitle = meta?.tooltip
-                ? `${removeLabel}\n${meta.tooltip}`
-                : removeLabel;
-              return (
-                <li key={relicVariantKey(relicId, tier)}>
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveRelic(relicId)}
-                    disabled={rankingBusy}
-                    title={actionTitle}
-                    aria-label={
-                      tier === "Gold"
-                        ? `Remove ${entry.name} — returns to Silver`
-                        : `Remove ${entry.name}`
-                    }
-                    onContextMenu={(event) => {
-                      if (!meta?.skeydbUrl) return;
-                      event.preventDefault();
-                      window.open(
-                        meta.skeydbUrl,
-                        "_blank",
-                        "noopener,noreferrer",
-                      );
-                    }}
-                    className="flex cursor-pointer items-center justify-center rounded-md border border-transparent p-1 hover:border-[var(--mt-border)] hover:bg-[rgb(255_245_235_/_0.4)] focus-visible:border-[var(--mt-border)] focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    <RelicTile
-                      relicName={entry.name}
-                      tier={tier}
-                      size={56}
-                      iconScale={0.78}
-                      alt={entry.name}
-                    />
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        )}
+        <RelicSetCards
+          cards={relicSetCardsResult?.cards ?? []}
+          hiddenSetCount={relicSetCardsResult?.hiddenSetCount ?? 0}
+          hiddenSetNames={relicSetCardsResult?.hiddenSetNames ?? []}
+          hasTeamData={activeTeamData != null}
+          catalogReady={relicCatalog != null}
+          catalogError={catalogError}
+          accountLevel={accountLevel}
+          ownedPosseCount={ownedPosseCount}
+          hsr={hsr}
+          realmNameById={realmNameById}
+          disabled={rankingBusy}
+          relicCardMeta={relicCardMeta}
+          fallbackDescriptions={relicSetFallbackDescriptions}
+          onAdvance={handleAddRelic}
+          onStepDown={handleStepDownRelic}
+        />
       </div>
-
-      <RelicTeamBuilder
-        slots={slots}
-        anchoredAwakeners={anchoredAwakeners}
-        awakenerOptions={awakenerOptions}
-        gearOptions={gearOptions}
-        posseId={posseId}
-        onSlotsChange={setSlots}
-        onAnchoredChange={setAnchoredAwakeners}
-        onPosseChange={setPosseId}
-        accountLevelText={accountLevelText}
-        onAccountLevelTextChange={setAccountLevelText}
-        onCommitAccountLevel={commitAccountLevel}
-        ownedPosseText={ownedPosseText}
-        onOwnedPosseTextChange={setOwnedPosseText}
-        onCommitOwnedPosseCount={commitOwnedPosseCount}
-        hsr={hsr}
-        onHsrChange={setHsr}
-        importing={importing}
-        highlightDamageDealer={hasAwakener && !hasDamageDealer}
-        onImportOpen={() => setImportOpen(true)}
-      />
 
       <ImportTeamModal
         open={importOpen}
