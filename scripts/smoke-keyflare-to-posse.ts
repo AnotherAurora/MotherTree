@@ -356,4 +356,52 @@ console.log("\nWhen.Posse gating from converted Create.Posse");
   );
 }
 
+console.log("\nReview Tags: copied Keyflare (tag 37) counts copies");
+{
+  const providerTag = makeTag(104, "Support.Take Effect Again");
+  const tagsById: Record<number, Tag> = {
+    [keyflareTag.id]: keyflareTag,
+    [createPosseTag.id]: createPosseTag,
+    [providerTag.id]: providerTag,
+  };
+  const awakener = makeAwakener({ id: 1 });
+  const teamData: TeamData = {
+    ...createEmptyTeamData(),
+    awakeners: [awakener],
+    manifestations: [
+      makeManifestation({
+        id: 1,
+        tagId: keyflareTag.id,
+        tagName: keyflareTag.tagName,
+        valueScalar: 1000,
+        sourceKind: "wheel",
+        copyProviderGroupId: 1,
+        copyProviderGroupName: "Copied Keyflare",
+        copyProviderTagIds: [providerTag.id],
+      }),
+      makeManifestation({
+        id: 2,
+        tagId: providerTag.id,
+        tagName: providerTag.tagName,
+        valueScalar: 2,
+        sourceKind: "relic",
+        awakenerId: null,
+      }),
+    ],
+    tagsById,
+  };
+  const { totalsByTagId } = computeReviewTagTotals(
+    teamData,
+    createManifestationApplyContext([awakener], []),
+  );
+  assert(
+    (totalsByTagId.get(keyflareTag.id) ?? 0) === 3000,
+    `copied Keyflare total = 1000×3 = 3000 (got ${totalsByTagId.get(keyflareTag.id)})`,
+  );
+  assert(
+    (totalsByTagId.get(createPosseTag.id) ?? 0) === 2,
+    `3000 copied Keyflare → 2 Posse (got ${totalsByTagId.get(createPosseTag.id)})`,
+  );
+}
+
 console.log("\nAll Keyflare→Posse smoke checks passed.");

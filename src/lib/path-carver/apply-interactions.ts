@@ -124,6 +124,45 @@ const DEFERRED_DEBUFF_STACK_TAG_NAMES = new Set<string>([
 type OwnerKey = string;
 type OwnerTotals = Map<OwnerKey, Map<number, number>>;
 
+/**
+ * Authoritative snapshots for refinement / deferred hops. Locked keys are
+ * owner + tag buckets represented by finalized synthetic rows; interactions
+ * targeting them are skipped so inbound ops (e.g. 45 → 44) are not re-applied.
+ */
+type ModifierResolutionContext = {
+  lockedOwnerValues: OwnerTotals;
+  lockedKeys: ReadonlySet<string>;
+};
+
+function modifierLockKey(owner: OwnerKey, tagId: number): string {
+  return `${owner}\u0000${tagId}`;
+}
+
+function isLockedModifierTarget(
+  modifierResolution: ModifierResolutionContext | undefined,
+  owner: OwnerKey,
+  tagId: number,
+): boolean {
+  if (modifierResolution == null) return false;
+  return modifierResolution.lockedKeys.has(modifierLockKey(owner, tagId));
+}
+
+/** Subject refinement keeps its own tag unlocked (its row is not a snapshot). */
+function modifierResolutionExcludingTag(
+  modifierResolution: ModifierResolutionContext,
+  tagId: number,
+): ModifierResolutionContext {
+  const suffix = `\u0000${tagId}`;
+  const lockedKeys = new Set<string>();
+  for (const key of modifierResolution.lockedKeys) {
+    if (!key.endsWith(suffix)) lockedKeys.add(key);
+  }
+  return {
+    lockedOwnerValues: modifierResolution.lockedOwnerValues,
+    lockedKeys,
+  };
+}
+
 /** Placeholder until Phase 1/2 stamps the owning subject path. */
 const UNSET_SUBJECT_KEY = "unset";
 const UNSET_SUBJECT_LABEL = "unset";
@@ -747,15 +786,77 @@ function buildHop4dFinalizedSnapshot(
   owner: OwnerKey,
   value: number,
   sourceManifestations: readonly Manifestation[],
+  sourceName = "(hop 4d finalized)",
 ): Manifestation | null {
   const snapshot = buildOwnerStackSnapshot(tag, owner, value);
   if (snapshot == null) return null;
   return {
     ...snapshot,
     id: hop4dFinalizedSnapshotId(owner, tag.id),
-    sourceName: "(hop 4d finalized)",
+    sourceName,
     targetType: finalizedSnapshotTargetType(sourceManifestations, owner, tag.id),
   };
+}
+
+type FinalizedModifierSnapshots = {
+  manifests: Manifestation[];
+  lockedKeys: Set<string>;
+  lockedOwnerValues: OwnerTotals;
+};
+
+/**
+ * Build per-owner finalized modifier snapshots from merged owner totals.
+ * Preserves owner key / sourceKind / self-vs-aoe target type and marks each
+ * snapshot bucket locked so inbound interactions do not run against it again.
+ */
+function buildFinalizedModifierSnapshots(
+  ownerValues: OwnerTotals,
+  tagsById: Record<number, Tag>,
+  sourceManifestations: readonly Manifestation[],
+  options: {
+    excludeTagIds?: ReadonlySet<number>;
+    sourceName?: string;
+  } = {},
+): FinalizedModifierSnapshots {
+  const manifests: Manifestation[] = [];
+  const lockedKeys = new Set<string>();
+  const lockedOwnerValues: OwnerTotals = new Map();
+  const sourceName = options.sourceName ?? "(finalized)";
+  for (const [owner, tagMap] of ownerValues) {
+    for (const [tagId, value] of tagMap) {
+      if (value === 0) continue;
+      if (options.excludeTagIds?.has(tagId)) continue;
+      const tag = tagsById[tagId];
+      if (!tag) continue;
+      const snapshot = buildHop4dFinalizedSnapshot(
+        tag,
+        owner,
+        value,
+        sourceManifestations,
+        sourceName,
+      );
+      if (snapshot == null) continue;
+      manifests.push(snapshot);
+      const snapshotOwner = ownerKeyFor(snapshot);
+      lockedKeys.add(modifierLockKey(snapshotOwner, tagId));
+      let ownerMap = lockedOwnerValues.get(snapshotOwner);
+      if (!ownerMap) {
+        ownerMap = new Map();
+        lockedOwnerValues.set(snapshotOwner, ownerMap);
+      }
+      ownerMap.set(tagId, value);
+      // Keep non-awakeners' self/aoe scoping owner bucket intact too.
+      if (snapshotOwner !== owner) {
+        let lockedOwnerMap = lockedOwnerValues.get(owner);
+        if (!lockedOwnerMap) {
+          lockedOwnerMap = new Map();
+          lockedOwnerValues.set(owner, lockedOwnerMap);
+        }
+        lockedOwnerMap.set(tagId, value);
+      }
+    }
+  }
+  return { manifests, lockedKeys, lockedOwnerValues };
 }
 
 function tentacleTduPoolManifestationId(owner: OwnerKey): number {
@@ -1365,6 +1466,7 @@ function computeScopedModifierValue(
   targetOwner: OwnerKey | typeof TEAM_POOL_OWNER,
   awakenersById?: ReadonlyMap<number, Awakener>,
   scalarOpts?: EffectiveScalarOptions,
+  modifierResolution?: ModifierResolutionContext,
 ): number {
   const modifierTag = tagsById[modifierTagId];
   const modifierManifests = collectModifierManifestations(
@@ -1430,12 +1532,21 @@ function computeScopedModifierValue(
       } else {
         let ownerNonSelf: number | undefined;
         for (const m of nonSelfRows) {
-          const scalar = effectiveManifestationScalar(
-            m,
-            awakenersById ?? new Map(),
-            tagsById,
-            scalarOpts,
-          );
+          const rowOwner = ownerKeyFor(m);
+          const scalar = isLockedModifierTarget(
+            modifierResolution,
+            rowOwner,
+            modifierTagId,
+          )
+            ? (modifierResolution?.lockedOwnerValues
+                .get(rowOwner)
+                ?.get(modifierTagId) ?? 0)
+            : effectiveManifestationScalar(
+                m,
+                awakenersById ?? new Map(),
+                tagsById,
+                scalarOpts,
+              );
           if (scalar === 0) continue;
           ownerNonSelf = combineSameTagScalar(
             ownerNonSelf,
@@ -1478,6 +1589,7 @@ function computeScopedPrefixModifierValue(
   targetOwner: OwnerKey,
   awakenersById?: ReadonlyMap<number, Awakener>,
   scalarOpts?: EffectiveScalarOptions,
+  modifierResolution?: ModifierResolutionContext,
 ): number {
   let combined: number | undefined;
   for (const tagId of matchingTagIds) {
@@ -1489,6 +1601,7 @@ function computeScopedPrefixModifierValue(
       targetOwner,
       awakenersById,
       scalarOpts,
+      modifierResolution,
     );
     if (partial === 0) continue;
     combined = combineSameTagScalar(
@@ -1548,6 +1661,7 @@ function applyPresenceMultiplyOnce(
   bandRank: number,
   teamMaxHp?: number | null,
   collectSteps: boolean = true,
+  modifierResolution?: ModifierResolutionContext,
 ): void {
   for (const target of targets) {
     const presenceKey = `${modifierTagId}:${target.id}:band${bandRank}`;
@@ -1563,6 +1677,9 @@ function applyPresenceMultiplyOnce(
 
     const ownersInBand = new Set<OwnerKey>();
     for (const owner of ownersWithTarget) {
+      if (isLockedModifierTarget(modifierResolution, owner, target.id)) {
+        continue;
+      }
       const override = findTargetOverride(
         appliedManifestations,
         owner,
@@ -1577,8 +1694,14 @@ function applyPresenceMultiplyOnce(
 
     if (requireBase && ownersInBand.size === 0) continue;
 
+    const teamTargetLocked = isLockedModifierTarget(
+      modifierResolution,
+      TEAM_POOL_OWNER,
+      target.id,
+    );
     const teamHasTarget =
       !requireBase &&
+      !teamTargetLocked &&
       (getOwnerValue(next, TEAM_POOL_OWNER, target.id) !== 0 ||
         getOwnerValue(current, TEAM_POOL_OWNER, target.id) !== 0);
 
@@ -1769,6 +1892,7 @@ function applyInteractionOnto(
   awakenerNamesById?: ReadonlyMap<number, string>,
   teamMaxHp?: number | null,
   collectSteps: boolean = true,
+  modifierResolution?: ModifierResolutionContext,
 ): void {
   const modifierTagId = interaction.modifierTagId;
   if (modifierTagId == null) return;
@@ -1829,6 +1953,7 @@ function applyInteractionOnto(
       bandRank,
       teamMaxHp,
       collectSteps,
+      modifierResolution,
     );
     return;
   }
@@ -1844,6 +1969,9 @@ function applyInteractionOnto(
 
     const ownersInBand = new Set<OwnerKey>();
     for (const owner of ownersWithTarget) {
+      if (isLockedModifierTarget(modifierResolution, owner, target.id)) {
+        continue;
+      }
       const override = findTargetOverride(
         appliedManifestations,
         owner,
@@ -1856,7 +1984,9 @@ function applyInteractionOnto(
       ownersInBand.add(owner);
     }
 
-    const teamMatchesBand = layerRank(modifierLayer) === bandRank;
+    const teamMatchesBand =
+      layerRank(modifierLayer) === bandRank &&
+      !isLockedModifierTarget(modifierResolution, TEAM_POOL_OWNER, target.id);
     const writeToTeamPool =
       interaction.createsBase && !interaction.amplifiesSubject;
 
@@ -1873,6 +2003,8 @@ function applyInteractionOnto(
         tagsById,
         TEAM_POOL_OWNER,
         awakenersById,
+        undefined,
+        modifierResolution,
       );
       if (modValue === 0) continue;
       applyOpAndRecord(
@@ -1916,6 +2048,8 @@ function applyInteractionOnto(
         tagsById,
         owner,
         awakenersById,
+        undefined,
+        modifierResolution,
       );
       if (modValue === 0) continue;
 
@@ -1972,6 +2106,8 @@ function applyInteractionOnto(
         tagsById,
         TEAM_POOL_OWNER,
         awakenersById,
+        undefined,
+        modifierResolution,
       );
       if (modValue !== 0) {
         applyOpAndRecord(
@@ -2023,6 +2159,8 @@ type RunInteractionsOptions = {
   teamMaxHp?: number | null;
   realmMasteryTotal?: number;
   teamRealms?: TeamRealmResolution;
+  /** Locked finalized snapshots for refinement / deferred hops. */
+  modifierResolution?: ModifierResolutionContext;
 };
 
 type RunInteractionsResult = {
@@ -2053,12 +2191,14 @@ function applyUniqueScalingInvents(
   awakenerNamesById?: ReadonlyMap<number, string>,
   teamMaxHp?: number | null,
   collectSteps: boolean = true,
+  modifierResolution?: ModifierResolutionContext,
 ): void {
   for (const m of appliedManifestations) {
     if (m.interactionOverrides.length === 0) continue;
     const owner = ownerKeyFor(m);
     const target = tagsById[m.tagId];
     if (!target) continue;
+    if (isLockedModifierTarget(modifierResolution, owner, m.tagId)) continue;
     if (!isBasePresent(base, owner, m.tagId)) continue;
 
     const ownerAwakener =
@@ -2201,6 +2341,8 @@ function applyUniqueScalingInvents(
         modifierTag,
         owner,
         awakenersById,
+        undefined,
+        modifierResolution,
       );
       if (modValue === 0) continue;
 
@@ -2262,6 +2404,100 @@ function cohortForSubject(
       (m.sourceKind === subject.sourceKind && m.id === subject.id) ||
       m.tagId !== subject.tagId,
   );
+}
+
+type RefinementPlan = {
+  affectedModifierTags: Set<number>;
+  affectedSubjectTags: Set<number>;
+};
+
+/**
+ * Copied rows that act as modifiers (directly or via local unique_scaling) and
+ * the transitively affected subject tags. Empty when no copied modifier rows
+ * participate, preserving the unchanged fast path for normal teams.
+ */
+function buildRefinementPlan(
+  manifestations: readonly Manifestation[],
+  hitCountByKey: ReadonlyMap<string, number> | undefined,
+  defaultInteractions: readonly DefaultInteraction[],
+  tagsById: Record<number, Tag>,
+): RefinementPlan {
+  const affectedModifierTags = new Set<number>();
+  const affectedSubjectTags = new Set<number>();
+  const copiedTags = new Set<number>();
+  for (const m of manifestations) {
+    if (hitCountForSubject(m, hitCountByKey) !== 1) {
+      copiedTags.add(m.tagId);
+    }
+  }
+  if (copiedTags.size === 0) {
+    return { affectedModifierTags, affectedSubjectTags };
+  }
+
+  const edges = new Map<number, Set<number>>();
+  const modifierTagIds = new Set<number>();
+  const addEdge = (modifierTagId: number, targetTagId: number) => {
+    modifierTagIds.add(modifierTagId);
+    let targets = edges.get(modifierTagId);
+    if (!targets) {
+      targets = new Set();
+      edges.set(modifierTagId, targets);
+    }
+    targets.add(targetTagId);
+  };
+
+  for (const interaction of defaultInteractions) {
+    const modifierTagId = interaction.modifierTagId;
+    if (modifierTagId == null) continue;
+    for (const target of targetsForInteraction(interaction, tagsById)) {
+      addEdge(modifierTagId, target.id);
+    }
+  }
+
+  for (const m of manifestations) {
+    if (m.interactionOverrides.length === 0) continue;
+    for (const override of m.interactionOverrides) {
+      if (override.mode !== "unique_scaling" || override.isDisabled) continue;
+      if (override.modifierTagId != null) {
+        addEdge(override.modifierTagId, m.tagId);
+      } else if (override.modifierTagName) {
+        for (const modifierTagId of matchingModifierTagIds(
+          tagsById,
+          override.modifierTagName,
+        )) {
+          addEdge(modifierTagId, m.tagId);
+        }
+      }
+    }
+  }
+
+  for (const tagId of copiedTags) {
+    if (modifierTagIds.has(tagId)) affectedModifierTags.add(tagId);
+  }
+  if (affectedModifierTags.size === 0) {
+    return { affectedModifierTags, affectedSubjectTags };
+  }
+
+  const queue: number[] = [];
+  for (const tagId of affectedModifierTags) {
+    affectedSubjectTags.add(tagId);
+    queue.push(tagId);
+  }
+  while (queue.length > 0) {
+    const modifierTagId = queue.pop()!;
+    for (const targetTagId of edges.get(modifierTagId) ?? []) {
+      affectedSubjectTags.add(targetTagId);
+      if (
+        modifierTagIds.has(targetTagId) &&
+        !affectedModifierTags.has(targetTagId)
+      ) {
+        affectedModifierTags.add(targetTagId);
+        queue.push(targetTagId);
+      }
+    }
+  }
+
+  return { affectedModifierTags, affectedSubjectTags };
 }
 
 /**
@@ -2349,6 +2585,7 @@ function runInteractionsForLeafContext(
           options.awakenerNamesById,
           options.teamMaxHp,
           options.collectSteps,
+          options.modifierResolution,
         );
       }
       if (options.applyUniqueScalingInvents) {
@@ -2369,6 +2606,7 @@ function runInteractionsForLeafContext(
           options.awakenerNamesById,
           options.teamMaxHp,
           options.collectSteps,
+          options.modifierResolution,
         );
       }
     }
@@ -2581,6 +2819,7 @@ export function applyInteractions(
   const steps: ScalarMathStep[] = [];
   const collectSteps = input.collectSteps !== false;
   const scalarOpts = scalarOptionsFrom(input);
+  const hitCountByKey = input.hitCountByManifestationKey;
 
   // Record every applied manifestation's base once (raw vs effective).
   for (const m of applied) {
@@ -2675,20 +2914,49 @@ export function applyInteractions(
     });
   }
 
-  const mergedOwnerValues: OwnerTotals = new Map();
-  /** target_type=self Birth Ritual finished amounts by owner (hop 4e input). */
-  const birthRitualSelfByOwner = new Map<OwnerKey, number>();
-  /** target_type=self tag-181 finished amounts by owner (Active Damage → Bleed). */
-  const adToBleedSelfByOwner = new Map<OwnerKey, number>();
   const opSteps: ScalarMathStep[] = [];
-  const aftereffectSteps: ScalarMathStep[] = [];
   const createdSynthetics: Manifestation[] = [];
+  /** Support created bases merged before Phase 2 subject loop. */
+  const phase1StaticContributions: Array<{
+    owner: OwnerKey;
+    tag: Tag;
+    tagId: number;
+    value: number;
+  }> = [];
 
   // Phase 1 — unrestricted materialize into *team*, emit synthetics
   // (excluding creates_base edges pulled into the deferred hop).
   if (unrestrictedCreatesLive.length > 0 && applied.length > 0) {
+    // Phase 1 runs before the subject loop: scale copied modifier rows
+    // (effectiveScalar × hitCount) directly on the base. Inbound amp
+    // interactions on create modifiers stay outside Phase 1.
+    const phase1ModifierTagIds = new Set(
+      unrestrictedCreatesLive
+        .map((i) => i.modifierTagId)
+        .filter((id): id is number => id != null),
+    );
+    const phase1Applied = applied.map((m) => {
+      if (!phase1ModifierTagIds.has(m.tagId)) return m;
+      const hitCount = hitCountForSubject(m, hitCountByKey);
+      if (hitCount === 1) return m;
+      const effective = effectiveManifestationScalar(
+        m,
+        awakenersById,
+        input.tagsById,
+        scalarOpts,
+      );
+      return {
+        ...m,
+        valueScalar: effective * hitCount,
+        dependencyStat: null,
+        dependencyRate: null,
+        dependencyRateStat: null,
+        pureBonusTarget: null,
+        requiredRealmMode: null,
+      };
+    });
     const createResult = runInteractionsForLeafContext({
-      appliedManifestations: applied,
+      appliedManifestations: phase1Applied,
       defaultInteractions: unrestrictedCreatesLive,
       tagsById: input.tagsById,
       awakenersById,
@@ -2723,13 +2991,12 @@ export function applyInteractions(
         // Attacker/Defender created bases become Phase 2 subjects (merged there).
       } else {
         // Support created bases: merge absolute into totals now (immune subjects).
-        mergeOwnerValue(
-          mergedOwnerValues,
-          ownerKeyFor(synthetic),
+        phase1StaticContributions.push({
+          owner: ownerKeyFor(synthetic),
           tag,
           tagId,
-          teamVal,
-        );
+          value: teamVal,
+        });
       }
     }
 
@@ -2759,28 +3026,64 @@ export function applyInteractions(
     })
     .sort(compareSubjects);
 
-  const hitCountByKey = input.hitCountByManifestationKey;
-  const hitCountSteps: ScalarMathStep[] = [];
+  const refinementPlan = buildRefinementPlan(
+    phase2Applied,
+    hitCountByKey,
+    input.defaultInteractions,
+    input.tagsById,
+  );
 
-  const emitAftereffects = (
+  type SubjectRecord = {
+    subject: Manifestation;
+    tag: Tag | undefined;
+    owner: OwnerKey;
+    hitCount: number;
+    sourceLabel: string;
+    subjectKey: string;
+    finishedOnce: number;
+    immune: boolean;
+    opSteps: ScalarMathStep[];
+  };
+
+  type AftereffectEntry = {
+    writeOwner: OwnerKey;
+    targetId: number;
+    target: Tag;
+    row: AwakenerLocalManifestationInteraction;
+    op: OperationType;
+    factor: number;
+    contribution: number;
+    merged: number;
+  };
+
+  const subjectInteractionsFor = (
+    subject: Manifestation,
+  ): DefaultInteraction[] => {
+    const tentacleAmplifyLive =
+      subject.tagId === ATTACKER_TENTACLE_TAG_ID
+        ? amplifyRowsLive.filter(
+            (i) => !isHitTentacleSkipModifier(i.modifierTagId),
+          )
+        : amplifyRowsLive;
+    return [...restrictedCreatesLive, ...tentacleAmplifyLive];
+  };
+
+  const aftereffectEntriesFor = (
     subject: Manifestation,
     finishedOnce: number,
     hitCount: number,
-    sourceLabel: string,
-    subjectKey: string,
-  ) => {
+  ): AftereffectEntry[] => {
     const writeOwner = ownerKeyFor(subject);
     const ownerAwakener =
       subject.awakenerId != null
         ? (awakenersById.get(subject.awakenerId) ?? null)
         : null;
-
+    const entries: AftereffectEntry[] = [];
     for (const row of aftereffectRowsFor(subject)) {
       const targetId = row.targetTagId;
       if (targetId == null) continue;
       const target = input.tagsById[targetId];
       if (!target) continue;
-
       const factor = effectiveOverrideFactor(
         row,
         1,
@@ -2792,126 +3095,300 @@ export function applyInteractions(
       const contribution = aftereffectContribution(finishedOnce, factor, op);
       const merged = contribution * hitCount;
       if (merged === 0) continue;
-
-      const alreadyHas =
-        ownerHasTag(mergedOwnerValues, writeOwner, targetId) ||
-        ownerHasLayerATag(applied, writeOwner, targetId);
-      const invented = !alreadyHas;
-      const before = getOwnerValue(mergedOwnerValues, writeOwner, targetId);
-
-      mergeOwnerValue(
-        mergedOwnerValues,
+      entries.push({
         writeOwner,
-        target,
         targetId,
+        target,
+        row,
+        op,
+        factor,
+        contribution,
         merged,
-      );
+      });
+    }
+    return entries;
+  };
 
-      if (collectSteps) {
-        aftereffectSteps.push({
-          kind: "aftereffect",
-          tagId: targetId,
-          tagName: target.tagName,
-          owner: writeOwner,
-          op,
-          finishedOnce,
-          factor,
-          contribution,
-          hitCount,
-          merged,
-          before,
-          after: getOwnerValue(mergedOwnerValues, writeOwner, targetId),
-          layer: row.layer,
-          targetType: row.targetType,
-          invented,
-          sourceLabel,
+  const subjectRecords: SubjectRecord[] = [];
+  for (const subject of subjects) {
+    const hitCount = hitCountForSubject(subject, hitCountByKey);
+    const owner = ownerKeyFor(subject);
+    const tag = input.tagsById[subject.tagId];
+    const sourceLabel = sourceLabelFor(subject, input.awakenerNamesById);
+    const subjectKey = manifestationHitCountKey(subject);
+
+    // Immune: absolute scalar only (Support created bases already merged in Phase 1).
+    if (isInteractionImmuneSubject(subject)) {
+      if (subject.isCreatedBase) continue;
+      const scalar = effectiveManifestationScalar(
+        subject,
+        awakenersById,
+        input.tagsById,
+        scalarOpts,
+      );
+      subjectRecords.push({
+        subject,
+        tag,
+        owner,
+        hitCount,
+        sourceLabel,
+        subjectKey,
+        finishedOnce: scalar,
+        immune: true,
+        opSteps: [],
+      });
+      continue;
+    }
+
+    const cohort = cohortForSubject(phase2Applied, subject);
+    const result = runInteractionsForLeafContext({
+      appliedManifestations: cohort,
+      defaultInteractions: subjectInteractionsFor(subject),
+      tagsById: input.tagsById,
+      awakenersById,
+      leafContext: subject.sourceType,
+      awakenerNamesById: input.awakenerNamesById,
+      recordBaseSteps: false,
+      collectSteps,
+      applyUniqueScalingInvents: true,
+      uniqueScalingMatchInteractions: input.defaultInteractions,
+      teamMaxHp: input.teamMaxHp,
+      realmMasteryTotal: input.realmMasteryTotal,
+      teamRealms: input.teamRealms,
+    });
+    const finishedOnce = getOwnerValue(
+      result.ownerValues,
+      owner,
+      subject.tagId,
+    );
+    const recordOpSteps: ScalarMathStep[] = [];
+    for (const step of result.steps) {
+      if (step.kind !== "op") continue;
+      if (
+        step.tagId === subject.tagId ||
+        step.buffRestrictionMet != null
+      ) {
+        recordOpSteps.push({
+          ...step,
           subjectKey,
           subjectLabel: sourceLabel,
-          metadata: subject.metadata,
         });
       }
     }
+    subjectRecords.push({
+      subject,
+      tag,
+      owner,
+      hitCount,
+      sourceLabel,
+      subjectKey,
+      finishedOnce,
+      immune: false,
+      opSteps: recordOpSteps,
+    });
+  }
+
+  type MergedState = {
+    mergedOwnerValues: OwnerTotals;
+    birthRitualSelfByOwner: Map<OwnerKey, number>;
+    adToBleedSelfByOwner: Map<OwnerKey, number>;
+    aftereffectSteps: ScalarMathStep[];
   };
 
-  if (subjects.length > 0) {
-    for (const subject of subjects) {
-      const hitCount = hitCountForSubject(subject, hitCountByKey);
-      const owner = ownerKeyFor(subject);
-      const tag = input.tagsById[subject.tagId];
-      const sourceLabel = sourceLabelFor(subject, input.awakenerNamesById);
-
-      const subjectKey = manifestationHitCountKey(subject);
-
-      const pushHitCountStep = (finishedOnce: number) => {
-        if (hitCount === 1 || finishedOnce === 0) return;
-        if (!collectSteps) return;
-        hitCountSteps.push({
-          kind: "hitCount",
-          tagId: subject.tagId,
-          tagName: subject.tagName,
-          owner,
-          sourceLabel,
-          finishedOnce,
-          hitCount,
-          after: finishedOnce * hitCount,
-          detail: formatHitCountDetail(subject, hitCount),
-          subjectKey,
-          subjectLabel: sourceLabel,
-        });
-      };
-
-      // Immune: absolute scalar only (Support created bases already merged in Phase 1).
-      if (isInteractionImmuneSubject(subject)) {
-        if (subject.isCreatedBase) continue;
-        const scalar = effectiveManifestationScalar(
-          subject,
-          awakenersById,
-          input.tagsById,
-          scalarOpts,
+  const buildMergedState = (
+    records: readonly SubjectRecord[],
+    collectAfterSteps: boolean,
+  ): MergedState => {
+    const merged: OwnerTotals = new Map();
+    const birthSelf = new Map<OwnerKey, number>();
+    const adToBleedSelf = new Map<OwnerKey, number>();
+    const afterSteps: ScalarMathStep[] = [];
+    for (const contribution of phase1StaticContributions) {
+      mergeOwnerValue(
+        merged,
+        contribution.owner,
+        contribution.tag,
+        contribution.tagId,
+        contribution.value,
+      );
+    }
+    for (const record of records) {
+      for (const entry of aftereffectEntriesFor(
+        record.subject,
+        record.finishedOnce,
+        record.hitCount,
+      )) {
+        const alreadyHas =
+          ownerHasTag(merged, entry.writeOwner, entry.targetId) ||
+          ownerHasLayerATag(applied, entry.writeOwner, entry.targetId);
+        const invented = !alreadyHas;
+        const before = getOwnerValue(merged, entry.writeOwner, entry.targetId);
+        mergeOwnerValue(
+          merged,
+          entry.writeOwner,
+          entry.target,
+          entry.targetId,
+          entry.merged,
         );
-        emitAftereffects(subject, scalar, hitCount, sourceLabel, subjectKey);
-        if (scalar !== 0) {
-          mergeOwnerValue(
-            mergedOwnerValues,
-            owner,
-            tag,
-            subject.tagId,
-            scalar * hitCount,
-          );
-          recordBirthRitualSelf(
-            birthRitualSelfByOwner,
-            subject,
-            owner,
-            scalar * hitCount,
-          );
-          recordActiveDamageToBleedSelf(
-            adToBleedSelfByOwner,
-            subject,
-            owner,
-            scalar * hitCount,
-          );
-          pushHitCountStep(scalar);
+        if (collectAfterSteps) {
+          afterSteps.push({
+            kind: "aftereffect",
+            tagId: entry.targetId,
+            tagName: entry.target.tagName,
+            owner: entry.writeOwner,
+            op: entry.op,
+            finishedOnce: record.finishedOnce,
+            factor: entry.factor,
+            contribution: entry.contribution,
+            hitCount: record.hitCount,
+            merged: entry.merged,
+            before,
+            after: getOwnerValue(merged, entry.writeOwner, entry.targetId),
+            layer: entry.row.layer,
+            targetType: entry.row.targetType,
+            invented,
+            sourceLabel: record.sourceLabel,
+            subjectKey: record.subjectKey,
+            subjectLabel: record.sourceLabel,
+            metadata: record.subject.metadata,
+          });
         }
-        continue;
       }
+      const contribution = record.finishedOnce * record.hitCount;
+      if (contribution !== 0) {
+        mergeOwnerValue(
+          merged,
+          record.owner,
+          record.tag,
+          record.subject.tagId,
+          contribution,
+        );
+        recordBirthRitualSelf(
+          birthSelf,
+          record.subject,
+          record.owner,
+          contribution,
+        );
+        recordActiveDamageToBleedSelf(
+          adToBleedSelf,
+          record.subject,
+          record.owner,
+          contribution,
+        );
+      }
+    }
+    return {
+      mergedOwnerValues: merged,
+      birthRitualSelfByOwner: birthSelf,
+      adToBleedSelfByOwner: adToBleedSelf,
+      aftereffectSteps: afterSteps,
+    };
+  };
 
-      const cohort = cohortForSubject(phase2Applied, subject);
-      const tentacleAmplifyLive =
-        subject.tagId === ATTACKER_TENTACLE_TAG_ID
-          ? amplifyRowsLive.filter(
-              (i) => !isHitTentacleSkipModifier(i.modifierTagId),
-            )
-          : amplifyRowsLive;
-      const subjectInteractions = [
-        ...restrictedCreatesLive,
-        ...tentacleAmplifyLive,
+  let finalRecords = subjectRecords;
+  let mergedState = buildMergedState(finalRecords, false);
+
+  const hasRefinableSubjects = subjectRecords.some(
+    (record) =>
+      !record.immune &&
+      refinementPlan.affectedSubjectTags.has(record.subject.tagId),
+  );
+  if (
+    refinementPlan.affectedModifierTags.size > 0 &&
+    hasRefinableSubjects
+  ) {
+    for (let iter = 0; iter < INTERACTION_MAX_PASSES; iter++) {
+      const snapshots = buildFinalizedModifierSnapshots(
+        mergedState.mergedOwnerValues,
+        input.tagsById,
+        phase2Applied,
+        { sourceName: "(finalized)" },
+      );
+      const baseResolution: ModifierResolutionContext = {
+        lockedOwnerValues: snapshots.lockedOwnerValues,
+        lockedKeys: snapshots.lockedKeys,
+      };
+      let changed = false;
+      const nextRecords = finalRecords.map((record) => {
+        if (
+          record.immune ||
+          !refinementPlan.affectedSubjectTags.has(record.subject.tagId)
+        ) {
+          return record;
+        }
+        const cohort = [
+          ...snapshots.manifests.filter(
+            (m) => m.tagId !== record.subject.tagId,
+          ),
+          record.subject,
+        ];
+        const result = runInteractionsForLeafContext({
+          appliedManifestations: cohort,
+          defaultInteractions: subjectInteractionsFor(record.subject),
+          tagsById: input.tagsById,
+          awakenersById,
+          leafContext: record.subject.sourceType,
+          awakenerNamesById: input.awakenerNamesById,
+          recordBaseSteps: false,
+          collectSteps: false,
+          applyUniqueScalingInvents: true,
+          uniqueScalingMatchInteractions: input.defaultInteractions,
+          teamMaxHp: input.teamMaxHp,
+          realmMasteryTotal: input.realmMasteryTotal,
+          teamRealms: input.teamRealms,
+          modifierResolution: modifierResolutionExcludingTag(
+            baseResolution,
+            record.subject.tagId,
+          ),
+        });
+        const finishedOnce = getOwnerValue(
+          result.ownerValues,
+          record.owner,
+          record.subject.tagId,
+        );
+        if (finishedOnce !== record.finishedOnce) changed = true;
+        return { ...record, finishedOnce };
+      });
+      const nextMergedState = buildMergedState(nextRecords, false);
+      const ownerTotalsMatch = ownerTotalsEqual(
+        nextMergedState.mergedOwnerValues,
+        mergedState.mergedOwnerValues,
+      );
+      finalRecords = nextRecords;
+      mergedState = nextMergedState;
+      if (!changed || ownerTotalsMatch) break;
+    }
+
+    // Final converged pass emits op steps with finalized modifier values.
+    const finalSnapshots = buildFinalizedModifierSnapshots(
+      mergedState.mergedOwnerValues,
+      input.tagsById,
+      phase2Applied,
+      { sourceName: "(finalized)" },
+    );
+    const finalBaseResolution: ModifierResolutionContext = {
+      lockedOwnerValues: finalSnapshots.lockedOwnerValues,
+      lockedKeys: finalSnapshots.lockedKeys,
+    };
+    finalRecords = finalRecords.map((record) => {
+      if (
+        record.immune ||
+        !refinementPlan.affectedSubjectTags.has(record.subject.tagId)
+      ) {
+        return record;
+      }
+      const cohort = [
+        ...finalSnapshots.manifests.filter(
+          (m) => m.tagId !== record.subject.tagId,
+        ),
+        record.subject,
       ];
       const result = runInteractionsForLeafContext({
         appliedManifestations: cohort,
-        defaultInteractions: subjectInteractions,
+        defaultInteractions: subjectInteractionsFor(record.subject),
         tagsById: input.tagsById,
         awakenersById,
-        leafContext: subject.sourceType,
+        leafContext: record.subject.sourceType,
         awakenerNamesById: input.awakenerNamesById,
         recordBaseSteps: false,
         collectSteps,
@@ -2920,58 +3397,61 @@ export function applyInteractions(
         teamMaxHp: input.teamMaxHp,
         realmMasteryTotal: input.realmMasteryTotal,
         teamRealms: input.teamRealms,
+        modifierResolution: modifierResolutionExcludingTag(
+          finalBaseResolution,
+          record.subject.tagId,
+        ),
       });
-
       const finishedOnce = getOwnerValue(
         result.ownerValues,
-        owner,
-        subject.tagId,
+        record.owner,
+        record.subject.tagId,
       );
-
+      const nextOpSteps: ScalarMathStep[] = [];
       for (const step of result.steps) {
         if (step.kind !== "op") continue;
         if (
-          step.tagId === subject.tagId ||
+          step.tagId === record.subject.tagId ||
           step.buffRestrictionMet != null
         ) {
-          opSteps.push({
+          nextOpSteps.push({
             ...step,
-            subjectKey,
-            subjectLabel: sourceLabel,
+            subjectKey: record.subjectKey,
+            subjectLabel: record.sourceLabel,
           });
         }
       }
+      return { ...record, finishedOnce, opSteps: nextOpSteps };
+    });
+    mergedState = buildMergedState(finalRecords, collectSteps);
+  } else {
+    mergedState = buildMergedState(finalRecords, collectSteps);
+  }
 
-      emitAftereffects(
-        subject,
-        finishedOnce,
-        hitCount,
-        sourceLabel,
-        subjectKey,
-      );
-
-      if (finishedOnce !== 0) {
-        mergeOwnerValue(
-          mergedOwnerValues,
-          owner,
-          tag,
-          subject.tagId,
-          finishedOnce * hitCount,
-        );
-        recordBirthRitualSelf(
-          birthRitualSelfByOwner,
-          subject,
-          owner,
-          finishedOnce * hitCount,
-        );
-        recordActiveDamageToBleedSelf(
-          adToBleedSelfByOwner,
-          subject,
-          owner,
-          finishedOnce * hitCount,
-        );
-        pushHitCountStep(finishedOnce);
-      }
+  const mergedOwnerValues = mergedState.mergedOwnerValues;
+  const birthRitualSelfByOwner = mergedState.birthRitualSelfByOwner;
+  const adToBleedSelfByOwner = mergedState.adToBleedSelfByOwner;
+  const aftereffectSteps = mergedState.aftereffectSteps;
+  for (const record of finalRecords) {
+    for (const step of record.opSteps) opSteps.push(step);
+  }
+  const hitCountSteps: ScalarMathStep[] = [];
+  if (collectSteps) {
+    for (const record of finalRecords) {
+      if (record.hitCount === 1 || record.finishedOnce === 0) continue;
+      hitCountSteps.push({
+        kind: "hitCount",
+        tagId: record.subject.tagId,
+        tagName: record.subject.tagName,
+        owner: record.owner,
+        sourceLabel: record.sourceLabel,
+        finishedOnce: record.finishedOnce,
+        hitCount: record.hitCount,
+        after: record.finishedOnce * record.hitCount,
+        detail: formatHitCountDetail(record.subject, record.hitCount),
+        subjectKey: record.subjectKey,
+        subjectLabel: record.sourceLabel,
+      });
     }
   }
 
@@ -2996,10 +3476,13 @@ export function applyInteractions(
     }
 
     if (stackSnapshots.length > 0) {
-      const thinApplied = [
-        ...applied.filter((m) => !lookAhead.closure0.has(m.tagId)),
-        ...stackSnapshots,
-      ];
+      const finalized4a = buildFinalizedModifierSnapshots(
+        mergedOwnerValues,
+        input.tagsById,
+        phase2Applied,
+        { excludeTagIds: lookAhead.closure0, sourceName: "(finalized)" },
+      );
+      const thinApplied = [...finalized4a.manifests, ...stackSnapshots];
       const amplifyResult = runInteractionsForLeafContext({
         appliedManifestations: thinApplied,
         defaultInteractions: lookAhead.deferredStackAmplifies,
@@ -3013,6 +3496,10 @@ export function applyInteractions(
         teamMaxHp: input.teamMaxHp,
         realmMasteryTotal: input.realmMasteryTotal,
         teamRealms: input.teamRealms,
+        modifierResolution: {
+          lockedOwnerValues: finalized4a.lockedOwnerValues,
+          lockedKeys: finalized4a.lockedKeys,
+        },
       });
 
       const amplifyTargetIds = collectAmplifyTargetIds(
@@ -3108,8 +3595,14 @@ export function applyInteractions(
     deferredSynthetics.length > 0 &&
     lookAhead.deferredCreateAmplifies.length > 0
   ) {
+    const finalized4c = buildFinalizedModifierSnapshots(
+      mergedOwnerValues,
+      input.tagsById,
+      phase2Applied,
+      { excludeTagIds: lookAhead.closure0, sourceName: "(finalized)" },
+    );
     const thinApplied = [
-      ...applied.filter((m) => !lookAhead.closure0.has(m.tagId)),
+      ...finalized4c.manifests,
       ...deferredSynthetics,
     ];
     const amplifyResult = runInteractionsForLeafContext({
@@ -3125,6 +3618,10 @@ export function applyInteractions(
       teamMaxHp: input.teamMaxHp,
       realmMasteryTotal: input.realmMasteryTotal,
       teamRealms: input.teamRealms,
+      modifierResolution: {
+        lockedOwnerValues: finalized4c.lockedOwnerValues,
+        lockedKeys: finalized4c.lockedKeys,
+      },
     });
 
     const amplifyTargetIds = collectAmplifyTargetIds(
@@ -3228,31 +3725,38 @@ export function applyInteractions(
       ...deferredSynthetics,
       ...allTentacleAttackSynthetics,
     ];
+    const hitCountedScalarByManifestationKey = new Map<string, number>();
+    for (const record of finalRecords) {
+      hitCountedScalarByManifestationKey.set(
+        record.subjectKey,
+        record.finishedOnce * record.hitCount,
+      );
+    }
     const tentacleCritInput = {
       awakeners: [...awakenersById.values()],
       appliedManifestations: tentaclePoolApplied,
       awakenersById,
       tagsById: input.tagsById,
       scalarOpts,
+      hitCountedScalarByManifestationKey,
     };
     const tentacleCritDamage = computeTentacleCritDamage(tentacleCritInput);
     const tentacleCritRate = computeTentacleCritRate(tentacleCritInput);
     const tduOwnerValues = mergedOwnerValues;
-    const finalizedModifierSnapshots: Manifestation[] = [];
-    for (const [owner, tagMap] of mergedOwnerValues) {
-      for (const [tagId, value] of tagMap) {
-        if (tagId === ATTACKER_TENTACLE_TAG_ID || value === 0) continue;
-        const tag = input.tagsById[tagId];
-        if (!tag) continue;
-        const snapshot = buildHop4dFinalizedSnapshot(
-          tag,
-          owner,
-          value,
-          tentaclePoolApplied,
-        );
-        if (snapshot != null) finalizedModifierSnapshots.push(snapshot);
-      }
-    }
+    const finalized4d = buildFinalizedModifierSnapshots(
+      mergedOwnerValues,
+      input.tagsById,
+      tentaclePoolApplied,
+      {
+        excludeTagIds: new Set([ATTACKER_TENTACLE_TAG_ID]),
+        sourceName: "(hop 4d finalized)",
+      },
+    );
+    const finalizedModifierSnapshots = finalized4d.manifests;
+    const tentacleModifierResolution: ModifierResolutionContext = {
+      lockedOwnerValues: finalized4d.lockedOwnerValues,
+      lockedKeys: finalized4d.lockedKeys,
+    };
 
     const detailParts: string[] = [];
     const hitDetailParts: string[] = [];
@@ -3392,6 +3896,7 @@ export function applyInteractions(
           teamMaxHp: input.teamMaxHp,
           realmMasteryTotal: input.realmMasteryTotal,
           teamRealms: input.teamRealms,
+          modifierResolution: tentacleModifierResolution,
         });
         finished = getOwnerValue(
           amplifyResult.ownerValues,
@@ -3524,6 +4029,7 @@ export function applyInteractions(
             teamMaxHp: input.teamMaxHp,
             realmMasteryTotal: input.realmMasteryTotal,
             teamRealms: input.teamRealms,
+            modifierResolution: tentacleModifierResolution,
           });
           finished = getOwnerValue(
             amplifyResult.ownerValues,
@@ -3709,8 +4215,17 @@ export function applyInteractions(
       );
 
       if (adToBleedAmplifies.length > 0) {
+        const finalized4g = buildFinalizedModifierSnapshots(
+          mergedOwnerValues,
+          input.tagsById,
+          phase2Applied,
+          {
+            excludeTagIds: new Set([bleedDamageTag.id]),
+            sourceName: "(finalized)",
+          },
+        );
         const thinApplied = [
-          ...applied.filter((m) => m.tagId !== bleedDamageTag.id),
+          ...finalized4g.manifests,
           ...convertedSynthetics,
         ];
         const amplifyResult = runInteractionsForLeafContext({
@@ -3726,6 +4241,10 @@ export function applyInteractions(
           teamMaxHp: input.teamMaxHp,
           realmMasteryTotal: input.realmMasteryTotal,
           teamRealms: input.teamRealms,
+          modifierResolution: {
+            lockedOwnerValues: finalized4g.lockedOwnerValues,
+            lockedKeys: finalized4g.lockedKeys,
+          },
         });
 
         for (const synthetic of convertedSynthetics) {

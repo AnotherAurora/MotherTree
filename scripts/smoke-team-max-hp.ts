@@ -75,11 +75,11 @@ function makeManifestation(
     slotIndex: partial.slotIndex ?? 0,
     sourceName: partial.sourceName ?? null,
     valueScalar: partial.valueScalar ?? 0,
-    instanceCount: 1,
-    baseCopies: 1,
-    copyProviderGroupId: null,
-    copyProviderGroupName: null,
-    copyProviderTagIds: [],
+    instanceCount: partial.instanceCount ?? 1,
+    baseCopies: partial.baseCopies ?? 1,
+    copyProviderGroupId: partial.copyProviderGroupId ?? null,
+    copyProviderGroupName: partial.copyProviderGroupName ?? null,
+    copyProviderTagIds: partial.copyProviderTagIds ?? [],
     dependencyStat: partial.dependencyStat ?? null,
     sourceType: partial.sourceType ?? null,
     targetType: partial.targetType ?? null,
@@ -379,6 +379,102 @@ console.log("\nSpecial.Additional Team Max HP (flat, exempt from Max HP Up)");
     withBonus.finalMaxHp ===
       withBonus.baselineMaxHp + withBonus.bonusMaxHp + 1755,
     `final = baseline + bonus + flat (got ${withBonus.finalMaxHp})`,
+  );
+}
+
+console.log("\nCopied Layer A Max HP Up / Base Death Resist (pre-Layer-B pool)");
+{
+  const providerTag = makeTag(104, "Support.Take Effect Again");
+  const tagsById: Record<number, Tag> = {
+    [DEFENDER_BASE_DEATH_RESIST_TAG_ID]: makeTag(
+      DEFENDER_BASE_DEATH_RESIST_TAG_ID,
+      "Defender.Base Death Resist",
+      true,
+    ),
+    [IN_MISSION_DEATH_RESIST_TAG_ID]: makeTag(
+      IN_MISSION_DEATH_RESIST_TAG_ID,
+      "Defender.Base Death Resist.In Mission Death Resist",
+      true,
+    ),
+    [SPECIAL_CAUSE_DEATH_RESIST_TRIGGER_TAG_ID]: makeTag(
+      SPECIAL_CAUSE_DEATH_RESIST_TRIGGER_TAG_ID,
+      "Special.Cause.Death Resist Trigger",
+    ),
+    [DEFENDER_MAX_HP_UP_TAG_ID]: makeTag(
+      DEFENDER_MAX_HP_UP_TAG_ID,
+      "Defender.Max HP Up",
+      true,
+    ),
+    [providerTag.id]: providerTag,
+  };
+  const providerRow = makeManifestation({
+    id: 10,
+    tagId: providerTag.id,
+    tagName: providerTag.tagName,
+    valueScalar: 2,
+    sourceKind: "relic",
+    awakenerId: null,
+  });
+
+  const awakener = makeAwakener({ id: 1, con: 100 });
+  const maxHpUpTeam: TeamData = {
+    ...createEmptyTeamData(),
+    awakeners: [awakener],
+    manifestations: [
+      providerRow,
+      makeManifestation({
+        id: 11,
+        tagId: DEFENDER_MAX_HP_UP_TAG_ID,
+        tagName: "Defender.Max HP Up",
+        valueScalar: 0.1,
+        copyProviderGroupId: 1,
+        copyProviderGroupName: "Copied Max HP Up",
+        copyProviderTagIds: [providerTag.id],
+      }),
+    ],
+    tagsById,
+  };
+  const maxHpUpTotals = computeReviewTagTotals(
+    maxHpUpTeam,
+    createManifestationApplyContext([awakener], []),
+  );
+  assert(
+    Math.abs(maxHpUpTotals.teamMaxHp.maxHpUpTotal - 0.3) < 1e-9,
+    `copied tag 130 Max HP Up = 0.1×3 = 0.3 (got ${maxHpUpTotals.teamMaxHp.maxHpUpTotal})`,
+  );
+  assert(
+    maxHpUpTotals.teamMaxHp.bonusMaxHp === 68,
+    `bonus ceil(226×0.3)=68 (got ${maxHpUpTotals.teamMaxHp.bonusMaxHp})`,
+  );
+
+  const drTeam: TeamData = {
+    ...createEmptyTeamData(),
+    awakeners: [awakener],
+    manifestations: [
+      providerRow,
+      makeManifestation({
+        id: 12,
+        tagId: DEFENDER_BASE_DEATH_RESIST_TAG_ID,
+        tagName: "Defender.Base Death Resist",
+        valueScalar: 1,
+        copyProviderGroupId: 1,
+        copyProviderGroupName: "Copied Base Death Resist",
+        copyProviderTagIds: [providerTag.id],
+      }),
+    ],
+    tagsById,
+  };
+  const drTotals = computeReviewTagTotals(
+    drTeam,
+    createManifestationApplyContext([awakener], []),
+  );
+  assert(
+    (drTotals.totalsByTagId.get(DEFENDER_BASE_DEATH_RESIST_TAG_ID) ?? 0) === 3,
+    `copied tag 12 Base DR = 1×3 = 3 (got ${drTotals.totalsByTagId.get(DEFENDER_BASE_DEATH_RESIST_TAG_ID)})`,
+  );
+  assert(
+    Math.abs(drTotals.teamMaxHp.maxHpUpTotal - 0.075) < 1e-9,
+    `DR-derived Max HP Up from copied base 3.0 = 0.075 (got ${drTotals.teamMaxHp.maxHpUpTotal})`,
   );
 }
 

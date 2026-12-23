@@ -7,6 +7,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import Link from "next/link";
 import { AlertTriangle, ChevronDown, ChevronRight, Upload } from "lucide-react";
 import { RelicTeamBuilder } from "@/components/relic-picker/relic-team-builder";
 import { useNativeChangeCommit } from "@/components/relic-picker/use-native-change-commit";
@@ -96,6 +97,7 @@ type StoredResearchInputs = {
   ownedPosseCount: number;
   autoUpdate: boolean;
   negligiblePercent: number;
+  warningCollapsed: boolean;
 };
 
 function readStoredResearchInputs(): StoredResearchInputs | null {
@@ -120,7 +122,15 @@ function readStoredResearchInputs(): StoredResearchInputs | null {
       Number.isFinite(o.negligiblePercent)
         ? clampNegligiblePercent(o.negligiblePercent)
         : DEFAULT_NEGLIGIBLE_PERCENT;
-    return { accountLevel, ownedPosseCount, autoUpdate, negligiblePercent };
+    const warningCollapsed =
+      typeof o.warningCollapsed === "boolean" ? o.warningCollapsed : false;
+    return {
+      accountLevel,
+      ownedPosseCount,
+      autoUpdate,
+      negligiblePercent,
+      warningCollapsed,
+    };
   } catch {
     return null;
   }
@@ -249,6 +259,9 @@ export function RelicPicker({
     initialResearchInputs?.negligiblePercent ?? DEFAULT_NEGLIGIBLE_PERCENT,
   );
   const [negligibleOpen, setNegligibleOpen] = useState(false);
+  const [warningCollapsed, setWarningCollapsed] = useState(
+    initialResearchInputs?.warningCollapsed ?? false,
+  );
   // False during SSR and the hydration render, then true on the client so the
   // restored localStorage values only mount after hydration.
   const hydrated = useSyncExternalStore(
@@ -282,6 +295,7 @@ export function RelicPicker({
           ownedPosseCount,
           autoUpdate,
           negligiblePercent,
+          warningCollapsed,
         }),
       );
     } catch {
@@ -292,6 +306,7 @@ export function RelicPicker({
     ownedPosseCount,
     autoUpdate,
     negligiblePercent,
+    warningCollapsed,
     hydrated,
   ]);
 
@@ -650,6 +665,74 @@ export function RelicPicker({
           </div>
         </div>
       )}
+
+      <div
+        role="note"
+        className="rounded-xl border border-[rgb(185_28_28_/_0.35)] bg-[var(--mt-surface-strong)] px-4 py-3 text-sm text-[var(--mt-ink)]"
+      >
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <AlertTriangle
+              aria-hidden="true"
+              className="h-4 w-4 shrink-0 text-[rgb(185_28_28)]"
+            />
+            <p className="font-semibold text-[rgb(185_28_28)]">
+              Damage Approximation Warning
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setWarningCollapsed((value) => !value)}
+            aria-expanded={!warningCollapsed}
+            aria-controls="burst-damage-warning-body"
+            aria-label={
+              warningCollapsed
+                ? "Expand damage approximation warning"
+                : "Minimize damage approximation warning"
+            }
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[rgb(185_28_28)] transition-colors hover:bg-[rgb(185_28_28_/_0.08)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(185_28_28_/_0.4)]"
+          >
+            {warningCollapsed ? (
+              <ChevronRight aria-hidden="true" className="h-4 w-4" />
+            ) : (
+              <ChevronDown aria-hidden="true" className="h-4 w-4" />
+            )}
+          </button>
+        </div>
+        {!warningCollapsed && (
+          <div id="burst-damage-warning-body" className="mt-2 space-y-2">
+            <p>
+              This should be used for reference only. There are many known
+              factors which will cause the damage number to be very inaccurate.
+            </p>
+            <div>
+              <p>The biggest factors are:</p>
+              <ul className="mt-1 list-disc space-y-1 pl-5">
+                <li>
+                  Awakeners whose burst turn damage increases as the turn goes
+                  on
+                </li>
+                <li>Effects which apply to only one card / awakener</li>
+              </ul>
+            </div>
+            <p>
+              This tool does not skip the fact that you have to{" "}
+              <strong>READ</strong> the relic conditions and decide that part
+              for yourself.
+            </p>
+            <p>
+              More details can be found in the{" "}
+              <Link
+                href="/manual/search"
+                className="font-medium underline underline-offset-2"
+              >
+                Manual
+              </Link>
+              .
+            </p>
+          </div>
+        )}
+      </div>
 
       <div className="rounded-xl border border-[var(--mt-border)] bg-[var(--mt-surface)] p-4 text-center">
         <p className="text-xs font-medium uppercase tracking-wide text-[var(--mt-ink-muted)]">
