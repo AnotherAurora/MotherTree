@@ -215,7 +215,7 @@ export const PUBLIC_TABLE_COLUMNS = {
 };
 
 export type PublicColumn<T extends PublicReadTable> =
-  (typeof PUBLIC_TABLE_COLUMNS)[T][number];
+  (typeof PUBLIC_TABLE_COLUMNS)[T][number] & keyof PublicRow<T> & string;
 
 export function isPublicReadTable(value: string): value is PublicReadTable {
   return (PUBLIC_READ_TABLES as readonly string[]).includes(value);
