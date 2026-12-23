@@ -19,6 +19,17 @@ const TIER_ORDER: Record<RelicTier, number> = {
   Cursed: 2,
 };
 
+/** Relic Set points contributed by a held tier (Silver 1, Gold 2, Cursed 2). */
+const TIER_SET_POINTS: Record<RelicTier, number> = {
+  Silver: 1,
+  Gold: 2,
+  Cursed: 2,
+};
+
+export function relicTierPoints(tier: RelicTier): number {
+  return TIER_SET_POINTS[tier];
+}
+
 export function isRelicTier(value: unknown): value is RelicTier {
   return value === "Silver" || value === "Gold" || value === "Cursed";
 }

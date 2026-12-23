@@ -31,14 +31,9 @@ import {
 } from "@/lib/simulator/gear-selection";
 import type { SimulatorGearOptions } from "@/lib/simulator/types";
 
-type RelicTeamBuilderProps = {
-  slots: SlotState[];
-  anchoredAwakeners: AnchoredAwakenerState[];
-  awakenerOptions: SimulatorAwakenerOption[];
+type RelicTeamSetupProps = {
   gearOptions: SimulatorGearOptions;
   posseId: number | null;
-  onSlotsChange: (slots: SlotState[]) => void;
-  onAnchoredChange: (anchors: AnchoredAwakenerState[]) => void;
   onPosseChange: (posseId: number | null) => void;
   accountLevelText: string;
   onAccountLevelTextChange: (value: string) => void;
@@ -49,9 +44,20 @@ type RelicTeamBuilderProps = {
   hsr: boolean;
   onHsrChange: (value: boolean) => void;
   importing: boolean;
+  onImportOpen: () => void;
+  /** Show the Step 1 guidance while the team has fewer than 4 awakeners. */
+  showImportGuidance: boolean;
+};
+
+type RelicTeamBuilderProps = {
+  slots: SlotState[];
+  anchoredAwakeners: AnchoredAwakenerState[];
+  awakenerOptions: SimulatorAwakenerOption[];
+  gearOptions: SimulatorGearOptions;
+  onSlotsChange: (slots: SlotState[]) => void;
+  onAnchoredChange: (anchors: AnchoredAwakenerState[]) => void;
   /** Pulse the DD checkbox to prompt for a damage dealer when none is set. */
   highlightDamageDealer: boolean;
-  onImportOpen: () => void;
 };
 
 function EmptyArt() {
@@ -121,7 +127,11 @@ function WheelTile({
 }) {
   const selected = options.find((option) => option.value === value);
   const src = selected
-    ? resolveSkeydbAssetUrl("wheel", selected.assetName ?? selected.label, "icon")
+    ? resolveSkeydbAssetUrl(
+        "wheel",
+        selected.assetName ?? selected.label,
+        "icon",
+      )
     : undefined;
 
   return (
@@ -136,7 +146,9 @@ function WheelTile({
         <button
           type="button"
           title={selected?.label ?? "Select wheel"}
-          aria-label={selected ? `Change wheel ${selected.label}` : "Select wheel"}
+          aria-label={
+            selected ? `Change wheel ${selected.label}` : "Select wheel"
+          }
           className="flex aspect-[75/113] w-[86%] cursor-pointer items-center justify-center overflow-hidden rounded-md border border-[rgb(42_28_22_/_0.5)] bg-[rgb(42_28_22_/_0.4)] p-px shadow-[0_2px_6px_rgb(0_0_0_/_0.35)] transition-colors hover:border-[var(--mt-ember)]/60"
         >
           {src ? (
@@ -365,14 +377,9 @@ function RelicAwakenerCard({
   );
 }
 
-export function RelicTeamBuilder({
-  slots,
-  anchoredAwakeners,
-  awakenerOptions,
+export function RelicTeamSetup({
   gearOptions,
   posseId,
-  onSlotsChange,
-  onAnchoredChange,
   onPosseChange,
   accountLevelText,
   onAccountLevelTextChange,
@@ -383,12 +390,173 @@ export function RelicTeamBuilder({
   hsr,
   onHsrChange,
   importing,
-  highlightDamageDealer,
   onImportOpen,
-}: RelicTeamBuilderProps) {
+  showImportGuidance,
+}: RelicTeamSetupProps) {
   const accountLevelInputRef = useNativeChangeCommit(onCommitAccountLevel);
   const ownedPosseInputRef = useNativeChangeCommit(onCommitOwnedPosseCount);
 
+  const selectedPosse = gearOptions.posse.find(
+    (option) => option.value === posseId,
+  );
+  const posseSrc = selectedPosse
+    ? resolveSkeydbAssetUrl(
+        "posse",
+        selectedPosse.assetName ?? selectedPosse.label,
+      )
+    : undefined;
+
+  return (
+    <div className="space-y-4 rounded-xl border border-[var(--mt-border)] bg-[var(--mt-surface)] p-4">
+      {showImportGuidance && (
+        <div className="space-y-1">
+          <p className="font-[family-name:var(--font-mother-display)] text-xl font-semibold text-[var(--mt-ink)]">
+            Import your team and set Enlightenment
+          </p>
+          <p className="max-w-xl text-sm text-[var(--mt-ink-muted)]">
+            Paste your in-game{" "}
+            <code className="rounded bg-[rgb(42_28_22_/_0.08)] px-1 text-xs">
+              @@…@@
+            </code>{" "}
+            code to load awakeners, wheels, covenants, and posse.
+          </p>
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="flex flex-wrap items-end gap-4">
+          <div className="space-y-2">
+            <Label
+              htmlFor="account-level"
+              className="text-xs font-medium uppercase tracking-wide text-[var(--mt-ink-muted)]"
+            >
+              Account Level (1–100)
+            </Label>
+            <Input
+              ref={accountLevelInputRef}
+              id="account-level"
+              type="number"
+              min={1}
+              max={100}
+              autoComplete="off"
+              value={accountLevelText}
+              onChange={(event) => onAccountLevelTextChange(event.target.value)}
+              onBlur={(event) =>
+                onCommitAccountLevel(event.currentTarget.value)
+              }
+              onKeyDown={(event) => {
+                if (event.key === "Enter") event.currentTarget.blur();
+              }}
+              className="w-32 border-[var(--mt-border)] bg-[rgb(255_245_235_/_0.55)] text-[var(--mt-ink)] focus-visible:ring-[var(--mt-ember)]"
+            />
+          </div>
+
+          <div className="space-y-2">
+            <Label
+              htmlFor="owned-posse"
+              className="text-xs font-medium uppercase tracking-wide text-[var(--mt-ink-muted)]"
+            >
+              Owned Posse (1–{MAX_OWNED_POSSE_COUNT})
+            </Label>
+            <Input
+              ref={ownedPosseInputRef}
+              id="owned-posse"
+              type="number"
+              min={1}
+              max={MAX_OWNED_POSSE_COUNT}
+              autoComplete="off"
+              value={ownedPosseText}
+              onChange={(event) => onOwnedPosseTextChange(event.target.value)}
+              onBlur={(event) =>
+                onCommitOwnedPosseCount(event.currentTarget.value)
+              }
+              onKeyDown={(event) => {
+                if (event.key === "Enter") event.currentTarget.blur();
+              }}
+              className="w-32 border-[var(--mt-border)] bg-[rgb(255_245_235_/_0.55)] text-[var(--mt-ink)] focus-visible:ring-[var(--mt-ember)]"
+            />
+          </div>
+
+          <div className="flex items-center gap-3 pb-2">
+            <label className="flex cursor-pointer items-center gap-2 text-sm text-[var(--mt-ink)]">
+              <input
+                type="checkbox"
+                checked={hsr}
+                onChange={(event) => onHsrChange(event.target.checked)}
+                className="h-4 w-4 rounded border-[var(--mt-border)] accent-[var(--mt-ember)]"
+              />
+              HSR (double relic values)
+            </label>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-end gap-4">
+          <div className="space-y-2">
+            <Label className="text-xs font-medium uppercase tracking-wide text-[var(--mt-ink-muted)]">
+              Posse
+            </Label>
+            <ForeignKeyCombobox
+              value={posseId}
+              onChange={onPosseChange}
+              options={gearOptions.posse}
+              placeholder="Select posse..."
+              assetKind="posse"
+              appearance="public"
+              trigger={
+                <button
+                  type="button"
+                  title={selectedPosse?.label ?? "Select posse"}
+                  aria-label={
+                    selectedPosse
+                      ? `Change posse ${selectedPosse.label}`
+                      : "Select posse"
+                  }
+                  className="flex min-w-[12rem] cursor-pointer items-center gap-2 rounded-md border border-[var(--mt-border)] bg-[rgb(255_245_235_/_0.55)] px-2 py-1.5 text-left transition-colors hover:border-[var(--mt-ember)]/50"
+                >
+                  {posseSrc ? (
+                    <AssetIcon
+                      src={posseSrc}
+                      alt={selectedPosse?.label ?? ""}
+                      size={32}
+                      darkChip
+                    />
+                  ) : (
+                    <span className="flex size-8 items-center justify-center rounded-sm bg-[rgb(42_28_22_/_0.35)] text-white/60">
+                      +
+                    </span>
+                  )}
+                  <span className="min-w-0 flex-1 truncate text-sm text-[var(--mt-ink)]">
+                    {selectedPosse?.label ?? "Not Set"}
+                  </span>
+                </button>
+              }
+            />
+          </div>
+
+          <Button
+            type="button"
+            onClick={onImportOpen}
+            disabled={importing}
+            className="bg-[var(--mt-ember)] text-[rgb(255_248_240)] hover:bg-[var(--mt-ember-deep)] focus-visible:ring-[var(--mt-ember)]"
+          >
+            <Upload aria-hidden="true" className="h-4 w-4" />
+            {importing ? "Importing…" : "Import team"}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function RelicTeamBuilder({
+  slots,
+  anchoredAwakeners,
+  awakenerOptions,
+  gearOptions,
+  onSlotsChange,
+  onAnchoredChange,
+  highlightDamageDealer,
+}: RelicTeamBuilderProps) {
   const optionMap = useMemo(
     () => buildAwakenerOptionMap(awakenerOptions),
     [awakenerOptions],
@@ -397,12 +565,7 @@ export function RelicTeamBuilder({
   const filteredOptionsBySlot = useMemo(
     () =>
       slots.map((_, index) =>
-        filterAwakenerOptionsForSlot(
-          awakenerOptions,
-          slots,
-          index,
-          optionMap,
-        ),
+        filterAwakenerOptionsForSlot(awakenerOptions, slots, index, optionMap),
       ),
     [awakenerOptions, slots, optionMap],
   );
@@ -498,135 +661,8 @@ export function RelicTeamBuilder({
     );
   }
 
-  const selectedPosse = gearOptions.posse.find(
-    (option) => option.value === posseId,
-  );
-  const posseSrc = selectedPosse
-    ? resolveSkeydbAssetUrl(
-        "posse",
-        selectedPosse.assetName ?? selectedPosse.label,
-      )
-    : undefined;
-
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-4 rounded-xl border border-[var(--mt-border)] bg-[var(--mt-surface)] p-4">
-        <div className="flex flex-wrap items-end gap-4">
-          <div className="space-y-2">
-            <Label
-              htmlFor="account-level"
-              className="text-xs font-medium uppercase tracking-wide text-[var(--mt-ink-muted)]"
-            >
-              Account Level (1–100)
-            </Label>
-            <Input
-              ref={accountLevelInputRef}
-              id="account-level"
-              type="number"
-              min={1}
-              max={100}
-              autoComplete="off"
-              value={accountLevelText}
-              onChange={(event) => onAccountLevelTextChange(event.target.value)}
-              onBlur={(event) => onCommitAccountLevel(event.currentTarget.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") event.currentTarget.blur();
-              }}
-              className="w-32 border-[var(--mt-border)] bg-[rgb(255_245_235_/_0.55)] text-[var(--mt-ink)] focus-visible:ring-[var(--mt-ember)]"
-            />
-          </div>
-
-          <div className="space-y-2">
-            <Label
-              htmlFor="owned-posse"
-              className="text-xs font-medium uppercase tracking-wide text-[var(--mt-ink-muted)]"
-            >
-              Owned Posse (1–{MAX_OWNED_POSSE_COUNT})
-            </Label>
-            <Input
-              ref={ownedPosseInputRef}
-              id="owned-posse"
-              type="number"
-              min={1}
-              max={MAX_OWNED_POSSE_COUNT}
-              autoComplete="off"
-              value={ownedPosseText}
-              onChange={(event) => onOwnedPosseTextChange(event.target.value)}
-              onBlur={(event) =>
-                onCommitOwnedPosseCount(event.currentTarget.value)
-              }
-              onKeyDown={(event) => {
-                if (event.key === "Enter") event.currentTarget.blur();
-              }}
-              className="w-32 border-[var(--mt-border)] bg-[rgb(255_245_235_/_0.55)] text-[var(--mt-ink)] focus-visible:ring-[var(--mt-ember)]"
-            />
-          </div>
-
-          <div className="flex items-center gap-3 pb-2">
-            <label className="flex cursor-pointer items-center gap-2 text-sm text-[var(--mt-ink)]">
-              <input
-                type="checkbox"
-                checked={hsr}
-                onChange={(event) => onHsrChange(event.target.checked)}
-                className="h-4 w-4 rounded border-[var(--mt-border)] accent-[var(--mt-ember)]"
-              />
-              HSR (double relic values)
-            </label>
-            <Button
-              type="button"
-              onClick={onImportOpen}
-              disabled={importing}
-              className="bg-[var(--mt-ember)] text-[rgb(255_248_240)] hover:bg-[var(--mt-ember-deep)] focus-visible:ring-[var(--mt-ember)]"
-            >
-              <Upload aria-hidden="true" className="h-4 w-4" />
-              {importing ? "Importing…" : "Import team"}
-            </Button>
-          </div>
-        </div>
-
-        <div className="space-y-2">
-          <Label className="text-xs font-medium uppercase tracking-wide text-[var(--mt-ink-muted)]">
-            Posse
-          </Label>
-          <ForeignKeyCombobox
-            value={posseId}
-            onChange={onPosseChange}
-            options={gearOptions.posse}
-            placeholder="Select posse..."
-            assetKind="posse"
-            appearance="public"
-            trigger={
-              <button
-                type="button"
-                title={selectedPosse?.label ?? "Select posse"}
-                aria-label={
-                  selectedPosse
-                    ? `Change posse ${selectedPosse.label}`
-                    : "Select posse"
-                }
-                className="flex min-w-[12rem] cursor-pointer items-center gap-2 rounded-md border border-[var(--mt-border)] bg-[rgb(255_245_235_/_0.55)] px-2 py-1.5 text-left transition-colors hover:border-[var(--mt-ember)]/50"
-              >
-                {posseSrc ? (
-                  <AssetIcon
-                    src={posseSrc}
-                    alt={selectedPosse?.label ?? ""}
-                    size={32}
-                    darkChip
-                  />
-                ) : (
-                  <span className="flex size-8 items-center justify-center rounded-sm bg-[rgb(42_28_22_/_0.35)] text-white/60">
-                    +
-                  </span>
-                )}
-                <span className="min-w-0 flex-1 truncate text-sm text-[var(--mt-ink)]">
-                  {selectedPosse?.label ?? "Not Set"}
-                </span>
-              </button>
-            }
-          />
-        </div>
-      </div>
-
       {!validation.valid && validation.errors.length > 0 && (
         <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
           <p className="font-medium">Fix team constraints before continuing:</p>

@@ -45,6 +45,10 @@ const ICONS: Partial<Record<TableName, ComponentType<{ className?: string }>>> =
   covenant: ScrollText,
   covenant_stat_set: Layers,
   covenant_tag_manifestation: Layers,
+  relic: Sparkles,
+  relic_set: Layers,
+  relic_tag_manifestation: Layers,
+  relic_set_tag_manifestation: Layers,
 };
 
 function SidebarNavLink({

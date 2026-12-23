@@ -12,7 +12,7 @@ import {
   loadPublicRelicPickerTeamDataForSelection,
   loadPublicTeamImportNameMaps,
 } from "@/lib/public/relic-picker-loader";
-import type { RelicCatalogEntry } from "@/lib/path-carver/relic-manifestations";
+import type { RelicCatalog } from "@/lib/path-carver/relic-manifestations";
 import {
   importIngameTeamFromCode,
   normalizeIngameCode,
@@ -83,7 +83,7 @@ export async function loadPublicRelicPickerTeamData(
  * Called once per page mount; team edits do not resend the catalog.
  */
 export async function loadPublicRelicCatalog(): Promise<
-  ActionResult<RelicCatalogEntry[]>
+  ActionResult<RelicCatalog>
 > {
   try {
     await guardRateLimit();

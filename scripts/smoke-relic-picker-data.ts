@@ -37,6 +37,20 @@ import {
 import { createAnonClient } from "../src/lib/supabase/anon";
 import { createEmptySlots } from "../src/lib/simulator/types";
 import { buildMotherTreeNameMaps } from "../src/lib/team-import/resolve-to-mothertree";
+import { createManifestationApplyContext } from "../src/lib/path-carver/manifestation-apply";
+import {
+  buildRelicSetCards,
+  type RelicCatalogEntry,
+  type RelicSetDefinition,
+} from "../src/lib/path-carver/relic-manifestations";
+import {
+  getRelicSetDescription,
+  hasComputedRelicSetArg,
+  RELIC_SET_DESCRIPTIONS,
+  renderRelicSetBonusDescription,
+  renderRelicSetDescriptionText,
+} from "../src/lib/path-carver/relic-set-descriptions";
+import type { Awakener } from "../src/lib/team-data/types";
 
 function assert(cond: boolean, msg: string): void {
   if (!cond) throw new Error(`FAIL: ${msg}`);
@@ -83,6 +97,8 @@ const TABLES: PublicReadTable[] = [
   "tag_default_interaction",
   "copy_provider_group_member",
   "relic",
+  "relic_set",
+  "relic_set_tag_manifestation",
   "relic_tag_manifestation",
 ];
 
@@ -116,6 +132,8 @@ async function loadFullCatalog(
     defaultInteractions: byTable.get("tag_default_interaction")!,
     copyProviderMembers: byTable.get("copy_provider_group_member")!,
     relics: byTable.get("relic")!,
+    relicSets: byTable.get("relic_set")!,
+    relicSetManifestations: byTable.get("relic_set_tag_manifestation")!,
     relicManifestations: byTable.get("relic_tag_manifestation")!,
   } as unknown as PublicTeamCatalog;
 }
@@ -205,6 +223,7 @@ function catalogBuilderChecks(): void {
         required_realm1: null,
         required_realm2: null,
         is_damage: true,
+        relic_set_id: 1,
       },
       {
         id: 2,
@@ -213,6 +232,7 @@ function catalogBuilderChecks(): void {
         required_realm1: null,
         required_realm2: null,
         is_damage: true,
+        relic_set_id: 1,
       },
       {
         id: 3,
@@ -221,6 +241,7 @@ function catalogBuilderChecks(): void {
         required_realm1: null,
         required_realm2: null,
         is_damage: true,
+        relic_set_id: 1,
       },
       {
         id: 4,
@@ -229,6 +250,7 @@ function catalogBuilderChecks(): void {
         required_realm1: null,
         required_realm2: null,
         is_damage: true,
+        relic_set_id: 1,
       },
       {
         id: 5,
@@ -237,6 +259,50 @@ function catalogBuilderChecks(): void {
         required_realm1: null,
         required_realm2: null,
         is_damage: true,
+        relic_set_id: 1,
+      },
+      {
+        id: 6,
+        name: "Zero Row Gold Family",
+        tier: "Gold",
+        required_realm1: null,
+        required_realm2: null,
+        is_damage: false,
+        relic_set_id: 1,
+      },
+      {
+        id: 7,
+        name: "Zero Row Cursed Family",
+        tier: "Cursed",
+        required_realm1: null,
+        required_realm2: null,
+        is_damage: false,
+        relic_set_id: 1,
+      },
+    ],
+    relicSets: [
+      {
+        id: 1,
+        name: "Test Set",
+        is_damage: true,
+        required_realm1: null,
+        required_realm2: null,
+      },
+    ],
+    relicSetManifestations: [
+      {
+        ...baseManifestation,
+        id: 101,
+        relic_set_id: 1,
+        relic_requirement: 3,
+        metadata: "3-set bonus",
+      },
+      {
+        ...baseManifestation,
+        id: 102,
+        relic_set_id: 1,
+        relic_requirement: 6,
+        metadata: "6-set bonus",
       },
     ],
     relicManifestations: [
@@ -283,30 +349,343 @@ function catalogBuilderChecks(): void {
         tier: "Cursed",
         value_scalar: 2,
       },
+      {
+        ...baseManifestation,
+        id: 51,
+        relic_id: 5,
+        tier: "Silver",
+        value_scalar: 0.5,
+      },
     ],
     tags: [{ id: 100, tag_name: "Support.Test", is_percent: false }],
   };
 
   const catalog = buildPublicRelicCatalog(source);
   assert(
-    catalog.length === 2 &&
-      catalog.some((entry) => entry.relicId === 1) &&
-      catalog.some((entry) => entry.relicId === 4),
-    "excludes Gold families missing a tier and Cursed families missing Cursed",
+    catalog.entries.length === 4 &&
+      catalog.entries.some((entry) => entry.relicId === 1) &&
+      catalog.entries.some((entry) => entry.relicId === 4) &&
+      catalog.entries.some((entry) => entry.relicId === 6) &&
+      catalog.entries.some((entry) => entry.relicId === 7),
+    "keeps complete families and zero-row Gold/Cursed families",
   );
-  const goldFamily = catalog.find((entry) => entry.relicId === 1)!;
+  assert(
+    [2, 3, 5].every(
+      (relicId) => !catalog.entries.some((entry) => entry.relicId === relicId),
+    ),
+    "still excludes partial families missing Silver/Gold/Cursed rows",
+  );
+  const zeroGold = catalog.entries.find((entry) => entry.relicId === 6)!;
+  assert(
+    zeroGold.variants.Silver?.manifestations.length === 0 &&
+      zeroGold.variants.Gold?.manifestations.length === 0,
+    "zero-row Gold family gets empty Silver and Gold variants",
+  );
+  const zeroCursed = catalog.entries.find((entry) => entry.relicId === 7)!;
+  assert(
+    zeroCursed.variants.Cursed?.manifestations.length === 0 &&
+      zeroCursed.variants.Silver == null &&
+      zeroCursed.variants.Gold == null,
+    "zero-row Cursed family gets an empty Cursed variant only",
+  );
+  const goldFamily = catalog.entries.find((entry) => entry.relicId === 1)!;
   assert(
     goldFamily.variants.Silver?.manifestations.length === 1 &&
       goldFamily.variants.Silver?.manifestations[0]?.valueScalar === 0.5 &&
       goldFamily.variants.Gold?.manifestations[0]?.valueScalar === 1,
     "keeps Silver/Gold rows separate and drops ignored rows",
   );
-  const cursedFamily = catalog.find((entry) => entry.relicId === 4)!;
+  assert(
+    goldFamily.relicSetId === 1,
+    "carries the relic set membership on each family",
+  );
+  const cursedFamily = catalog.entries.find((entry) => entry.relicId === 4)!;
   assert(
     cursedFamily.variants.Cursed?.manifestations[0]?.valueScalar === 2 &&
       cursedFamily.variants.Silver == null &&
       cursedFamily.variants.Gold == null,
     "Cursed family owns only its Cursed variant",
+  );
+  assert(
+    catalog.sets.length === 1 &&
+      catalog.sets[0]?.name === "Test Set" &&
+      catalog.sets[0]?.bonuses.length === 2 &&
+      catalog.sets[0]?.bonuses[0]?.relicRequirement === 3 &&
+      catalog.sets[0]?.bonuses[1]?.relicRequirement === 6,
+    "builds set definitions with 3/6 bonus rows keyed by requirement",
+  );
+}
+
+function relicSetDescriptionChecks(): void {
+  console.log("\n1c) Bundled SKeyDB relic set descriptions (pure)");
+  assert(
+    RELIC_SET_DESCRIPTIONS.sets.length === 16,
+    "bundled snapshot contains 16 sets",
+  );
+  assert(
+    RELIC_SET_DESCRIPTIONS.sets.every(
+      (set) =>
+        set.bonuses.length === 2 &&
+        set.bonuses[0]?.points === 3 &&
+        set.bonuses[1]?.points === 6,
+    ),
+    "every bundled set has 3- and 6-point bonuses",
+  );
+  const inputs = { accountLevel: 50, ownedPosseCount: 50, hsr: false };
+  assert(
+    getRelicSetDescription("Execution", 3) != null &&
+      getRelicSetDescription("  execution ", 3) ===
+        getRelicSetDescription("Execution", 3),
+    "description lookup normalizes name case and whitespace",
+  );
+  assert(
+    getRelicSetDescription("Missing Set", 3) === null,
+    "unknown set has no bundled description",
+  );
+
+  const flat = (view: ReturnType<typeof renderRelicSetBonusDescription>) =>
+    view.segments.map((segment) => segment.text).join("");
+  const execThree = renderRelicSetBonusDescription({
+    setName: "Execution",
+    points: 3,
+    inputs,
+  });
+  const execSix = renderRelicSetBonusDescription({
+    setName: "Execution",
+    points: 6,
+    inputs,
+  });
+  const execThreeHsr = renderRelicSetBonusDescription({
+    setName: "Execution",
+    points: 3,
+    inputs: { ...inputs, hsr: true },
+  });
+  const execSixHsr = renderRelicSetBonusDescription({
+    setName: "Execution",
+    points: 6,
+    inputs: { ...inputs, hsr: true },
+  });
+  assert(
+    flat(execThree) === "At turn start, gain 26 STR." &&
+      flat(execSix) === "At turn start, gain 77 STR.",
+    "Execution resolves 26/77 at Lv 50 / Posse 50 (no HSR)",
+  );
+  assert(
+    flat(execThreeHsr) === "At turn start, gain 52 STR." &&
+      flat(execSixHsr) === "At turn start, gain 154 STR.",
+    "Execution HSR doubles computed values after ceil (52/154)",
+  );
+  assert(
+    execThree.segments.some(
+      (segment) => segment.type === "value" && segment.text === "26",
+    ) &&
+      execThree.segments.some(
+        (segment) => segment.type === "keyword" && segment.text === "STR",
+      ),
+    "resolved arg renders as value segment and {STR} as keyword segment",
+  );
+  assert(
+    execThree.computed &&
+      hasComputedRelicSetArg("Execution", 3) &&
+      !hasComputedRelicSetArg("Supremacy", 3),
+    "hasComputedRelicSetArg detects computed set args",
+  );
+
+  const origin = renderRelicSetBonusDescription({
+    setName: "Origin",
+    points: 3,
+    inputs,
+  });
+  const caro = renderRelicSetBonusDescription({
+    setName: "Caro",
+    points: 3,
+    inputs,
+  });
+  assert(
+    origin.segments.some(
+      (segment) => segment.type === "keyword" && segment.text === "Insight",
+    ) &&
+      !flat(origin).includes("{") &&
+      !flat(origin).includes("derived:"),
+    "{derived:Insight} renders as clean keyword text without braces",
+  );
+  assert(
+    caro.segments.some(
+      (segment) => segment.type === "keyword" && segment.text === "Devour",
+    ) &&
+      !flat(caro).includes("{") &&
+      !flat(caro).includes("overlay:"),
+    "{overlay:Devour} renders as clean keyword text without braces",
+  );
+  assert(
+    renderRelicSetDescriptionText("Gain [Arg9].", {}, inputs) ===
+      "Gain [Arg9].",
+    "unknown arg placeholder is left untouched",
+  );
+
+  const fallback = renderRelicSetBonusDescription({
+    setName: "Missing Set",
+    points: 3,
+    inputs,
+    fallbackText: "Metadata label",
+  });
+  assert(
+    fallback.usedFallback &&
+      fallback.segments.length === 1 &&
+      fallback.segments[0]?.text === "Metadata label",
+    "missing description falls back to metadata labels",
+  );
+  const unavailable = renderRelicSetBonusDescription({
+    setName: "Missing Set",
+    points: 3,
+    inputs,
+  });
+  assert(
+    unavailable.usedFallback &&
+      unavailable.segments.length === 1 &&
+      unavailable.segments[0]?.text === "Description unavailable.",
+    "missing description without labels shows unavailable text",
+  );
+}
+
+function relicSetCardsChecks(): void {
+  console.log("\n1d) Relic Set sidebar cards (pure)");
+  const realms = [
+    { id: 1, name: "Alpha", replace: null },
+    { id: 2, name: "Beta", replace: null },
+  ];
+  const applyContext = createManifestationApplyContext(
+    [{ id: 1, realmId: 1 } as Awakener],
+    [1],
+    new Map(),
+    realms,
+    [],
+  );
+  const emptyVariants = () => ({
+    Silver: { tier: "Silver" as const, manifestations: [] },
+    Gold: { tier: "Gold" as const, manifestations: [] },
+  });
+  const makeEntry = (
+    relicId: number,
+    name: string,
+    relicSetId: number,
+    extra: Partial<RelicCatalogEntry> = {},
+  ): RelicCatalogEntry => ({
+    relicId,
+    name,
+    tier: "Gold",
+    requiredRealmId: null,
+    requiredRealmId2: null,
+    isDamage: true,
+    relicSetId,
+    variants: emptyVariants(),
+    ...extra,
+  });
+  const makeSet = (
+    setId: number,
+    name: string,
+    extra: Partial<RelicSetDefinition> = {},
+  ): RelicSetDefinition => ({
+    setId,
+    name,
+    isDamage: true,
+    requiredRealmId: null,
+    requiredRealmId2: null,
+    bonuses: [],
+    ...extra,
+  });
+  const catalog = {
+    entries: [
+      makeEntry(101, "Zeta Relic", 2, { isDamage: false }),
+      makeEntry(102, "Alpha Relic", 2),
+      makeEntry(103, "Held Relic", 2),
+      makeEntry(104, "Locked Relic", 2, { requiredRealmId: 2 }),
+      makeEntry(105, "Alpha Set Relic", 1),
+      makeEntry(106, "Aardvark Relic", 4),
+      makeEntry(107, "Hidden Set Relic", 3),
+    ],
+    sets: [
+      makeSet(1, "Alpha Set"),
+      makeSet(2, "Beta Set", { isDamage: false }),
+      makeSet(3, "Locked Set", { requiredRealmId: 2 }),
+      makeSet(4, "Aardvark Set"),
+    ],
+  };
+  const holdings = [
+    { relicId: 102, tier: "Gold" as const },
+    { relicId: 103, tier: "Silver" as const },
+    { relicId: 104, tier: "Gold" as const },
+    { relicId: 105, tier: "Silver" as const },
+    { relicId: 106, tier: "Silver" as const },
+  ];
+  const result = buildRelicSetCards({
+    catalog,
+    holdings,
+    applyContext,
+  });
+  assert(
+    result.cards.length === 3 &&
+      result.hiddenSetCount === 1 &&
+      result.hiddenSetNames[0] === "Locked Set",
+    "filters out sets failing the set realm gate and reports hidden sets",
+  );
+  assert(
+    result.cards.map((card) => card.name).join(",") ===
+      "Beta Set,Aardvark Set,Alpha Set",
+    "sorts cards by points desc, held count desc, name asc",
+  );
+  const beta = result.cards[0]!;
+  assert(
+    beta.points === 3 &&
+      beta.activeBreakpoint === 3 &&
+      beta.nextBreakpoint === 6,
+    "Beta Set shows 3 points → 3 active / 6 next",
+  );
+  assert(
+    beta.isDamage === false && beta.effectEnabled === false,
+    "non-damage set stays visible with effect disabled",
+  );
+  assert(
+    beta.heldRelicCount === 2,
+    "heldRelicCount only counts held families passing their own realm gate",
+  );
+  assert(
+    beta.relics.map((relic) => relic.entry.name).join(",") ===
+      "Alpha Relic,Held Relic,Locked Relic,Zeta Relic",
+    "relics order held first then unselected (name asc within groups)",
+  );
+  const lockedRelic = beta.relics.find(
+    (relic) => relic.entry.relicId === 104,
+  )!;
+  assert(
+    lockedRelic.realmGateMet === false && lockedRelic.heldTier === "Gold",
+    "realm-locked relic keeps its held tier and unmet gate flag",
+  );
+
+  // Points above 6 stay actual in the view model (UI caps the progress bar).
+  const overSixCatalog = {
+    entries: [
+      makeEntry(201, "Over A", 10),
+      makeEntry(202, "Over B", 10),
+      makeEntry(203, "Over C", 10),
+      makeEntry(204, "Over D", 10),
+    ],
+    sets: [makeSet(10, "Over Set")],
+  };
+  const overSix = buildRelicSetCards({
+    catalog: overSixCatalog,
+    holdings: [201, 202, 203, 204].map((relicId) => ({
+      relicId,
+      tier: "Gold" as const,
+    })),
+    applyContext,
+  });
+  assert(
+    overSix.cards[0]?.points === 8 &&
+      overSix.cards[0]?.activeBreakpoint === 6 &&
+      overSix.cards[0]?.nextBreakpoint === null &&
+      overSix.cards[0]?.heldRelicCount === 4,
+    "points above 6 keep actual points with 6 active and no next breakpoint",
   );
 }
 
@@ -337,6 +716,8 @@ async function main(): Promise<void> {
   console.log("smoke-relic-picker-data\n");
   selectionValidationChecks();
   catalogBuilderChecks();
+  relicSetDescriptionChecks();
+  relicSetCardsChecks();
   await selectionValidationDoesNotReadCheck();
 
   if (
@@ -378,6 +759,8 @@ async function main(): Promise<void> {
     fullCatalog.defaultInteractions,
     fullCatalog.copyProviderMembers,
     fullCatalog.relics,
+    fullCatalog.relicSets,
+    fullCatalog.relicSetManifestations,
     fullCatalog.relicManifestations,
   ];
   const fullRows = fullCatalogArrays.reduce(
@@ -457,7 +840,7 @@ async function main(): Promise<void> {
     "loadPublicRelicCatalog rows match previous combined path",
   );
   assert(
-    actualCatalog.every((entry) =>
+    actualCatalog.entries.every((entry) =>
       entry.tier === "Gold"
         ? entry.variants.Silver != null && entry.variants.Gold != null
         : entry.tier === "Cursed"
@@ -466,17 +849,23 @@ async function main(): Promise<void> {
     ),
     "live catalog carries complete tier variants (including projected tier)",
   );
-  const silverFamilies = actualCatalog.filter(
+  assert(
+    actualCatalog.entries.every(
+      (entry) => entry.relicSetId != null,
+    ) && actualCatalog.sets.length === 16,
+    "live catalog carries 16 relic sets and set membership for every family",
+  );
+  const silverFamilies = actualCatalog.entries.filter(
     (entry) => entry.variants.Silver != null,
   ).length;
-  const goldFamilies = actualCatalog.filter(
+  const goldFamilies = actualCatalog.entries.filter(
     (entry) => entry.variants.Gold != null,
   ).length;
-  const cursedFamilies = actualCatalog.filter(
+  const cursedFamilies = actualCatalog.entries.filter(
     (entry) => entry.variants.Cursed != null,
   ).length;
   console.log(
-    `  catalog: ${actualCatalog.length} entries (${silverFamilies} Silver / ${goldFamilies} Gold / ${cursedFamilies} Cursed variants) / ${Math.round(bytesOf(actualCatalog) / 1024)} KB serialized (${tCatalogMs.toFixed(1)} ms incl. network)`,
+    `  catalog: ${actualCatalog.entries.length} entries (${silverFamilies} Silver / ${goldFamilies} Gold / ${cursedFamilies} Cursed variants), ${actualCatalog.sets.length} sets / ${Math.round(bytesOf(actualCatalog) / 1024)} KB serialized (${tCatalogMs.toFixed(1)} ms incl. network)`,
   );
 
   console.log("\n4) Page supportedAwakenerIds parity");

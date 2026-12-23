@@ -39,6 +39,7 @@
     "db:unseed-simulator": "tsx --env-file=.env.local scripts/unseed-simulator-data.ts",
     "db:pull": "npx supabase db pull",
     "generate:skeydb-assets": "tsx scripts/generate-skeydb-asset-maps.ts",
+    "generate:skeydb-relic-sets": "tsx scripts/generate-skeydb-relic-sets.ts",
     "sync:skeydb-assets": "tsx --env-file=.env.local scripts/sync-skeydb-assets.ts"
   },
   "dependencies": {

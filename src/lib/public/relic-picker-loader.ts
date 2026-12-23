@@ -9,7 +9,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
-import type { RelicCatalogEntry } from "@/lib/path-carver/relic-manifestations";
+import type { RelicCatalog } from "@/lib/path-carver/relic-manifestations";
 import {
   buildPublicRelicCatalog,
   buildPublicTeamData,
@@ -47,7 +47,33 @@ const RELIC_CATALOG_COLUMNS = [
   "required_realm1",
   "required_realm2",
   "is_damage",
+  "relic_set_id",
 ] as const satisfies readonly PublicColumn<"relic">[];
+
+const RELIC_SET_CATALOG_COLUMNS = [
+  "id",
+  "name",
+  "is_damage",
+  "required_realm1",
+  "required_realm2",
+] as const satisfies readonly PublicColumn<"relic_set">[];
+
+const RELIC_SET_MANIFESTATION_CATALOG_COLUMNS = [
+  "id",
+  "relic_set_id",
+  "relic_requirement",
+  "tag_id",
+  "trigger_condition",
+  "value_scalar",
+  "instance_count",
+  "kind",
+  "base_formula",
+  "target_type",
+  "dependency_stat",
+  "is_accumulating",
+  "is_ignored",
+  "metadata",
+] as const satisfies readonly PublicColumn<"relic_set_tag_manifestation">[];
 
 const RELIC_MANIFESTATION_CATALOG_COLUMNS = [
   "id",
@@ -243,6 +269,8 @@ export async function loadPublicTeamCatalogForSelection(
     defaultInteractions,
     copyProviderMembers,
     relics: [],
+    relicSets: [],
+    relicSetManifestations: [],
     relicManifestations: [],
   };
 }
@@ -258,15 +286,21 @@ export async function loadPublicRelicPickerTeamDataForSelection(
 }
 
 /**
- * Live relic catalog from only `relic`, `relic_tag_manifestation`, and the
- * `tag` rows referenced by those manifestations. Fetched fresh per call so
- * admin edits appear on the next page load without a redeploy.
+ * Live relic catalog from `relic`, `relic_tag_manifestation`, `relic_set`,
+ * `relic_set_tag_manifestation`, and the `tag` rows referenced by either
+ * manifestation table. Fetched fresh per call so admin edits appear on the
+ * next page load without a redeploy.
  */
 export async function loadPublicRelicCatalogData(
   options: LoaderOptions = {},
-): Promise<RelicCatalogEntry[]> {
+): Promise<RelicCatalog> {
   const client = options.client;
-  const [relicsResult, manifestationsResult] = await Promise.all([
+  const [
+    relicsResult,
+    manifestationsResult,
+    relicSetsResult,
+    relicSetManifestationsResult,
+  ] = await Promise.all([
     fetchPublicTableQuery("relic", {
       columns: RELIC_CATALOG_COLUMNS,
       orderBy: "id",
@@ -275,6 +309,18 @@ export async function loadPublicRelicCatalogData(
     }),
     fetchPublicTableQuery("relic_tag_manifestation", {
       columns: RELIC_MANIFESTATION_CATALOG_COLUMNS,
+      orderBy: "id",
+      cache: false,
+      ...(client != null ? { client } : {}),
+    }),
+    fetchPublicTableQuery("relic_set", {
+      columns: RELIC_SET_CATALOG_COLUMNS,
+      orderBy: "id",
+      cache: false,
+      ...(client != null ? { client } : {}),
+    }),
+    fetchPublicTableQuery("relic_set_tag_manifestation", {
+      columns: RELIC_SET_MANIFESTATION_CATALOG_COLUMNS,
       orderBy: "id",
       cache: false,
       ...(client != null ? { client } : {}),
@@ -289,10 +335,19 @@ export async function loadPublicRelicCatalogData(
       `Failed to load relic_tag_manifestation: ${manifestationsResult.error}`,
     );
   }
+  if (!relicSetsResult.success) {
+    throw new Error(`Failed to load relic_set: ${relicSetsResult.error}`);
+  }
+  if (!relicSetManifestationsResult.success) {
+    throw new Error(
+      `Failed to load relic_set_tag_manifestation: ${relicSetManifestationsResult.error}`,
+    );
+  }
 
-  const tagIds = uniqueSortedIds(
-    manifestationsResult.data.map((row) => row.tag_id),
-  );
+  const tagIds = uniqueSortedIds([
+    ...manifestationsResult.data.map((row) => row.tag_id),
+    ...relicSetManifestationsResult.data.map((row) => row.tag_id),
+  ]);
   let tags: PublicRelicCatalogSource["tags"] = [];
   if (tagIds.length > 0) {
     const tagsResult = await fetchPublicTableQuery("tag", {
@@ -310,6 +365,8 @@ export async function loadPublicRelicCatalogData(
 
   return buildPublicRelicCatalog({
     relics: relicsResult.data,
+    relicSets: relicSetsResult.data,
+    relicSetManifestations: relicSetManifestationsResult.data,
     relicManifestations: manifestationsResult.data,
     tags,
   });

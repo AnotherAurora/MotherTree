@@ -11,7 +11,7 @@ import type {
   RelicCandidateRef,
   RelicHolding,
 } from "@/lib/path-carver/relic-holdings";
-import type { RelicCatalogEntry } from "@/lib/path-carver/relic-manifestations";
+import type { RelicCatalog } from "@/lib/path-carver/relic-manifestations";
 import type { TeamData } from "@/lib/team-data/types";
 
 export type RelicRankingInputs = {
@@ -24,7 +24,7 @@ export type RelicRankingWorkerRequest =
   | {
       type: "init";
       teamData: TeamData;
-      relicCatalog: RelicCatalogEntry[];
+      relicCatalog: RelicCatalog;
       damageDealerAwakenerIds: number[];
     }
   | {
@@ -63,7 +63,7 @@ type WorkerScope = {
 const scope = self as unknown as WorkerScope;
 
 let context: RelicRankingContext | null = null;
-let relicCatalog: RelicCatalogEntry[] = [];
+let relicCatalog: RelicCatalog = { entries: [], sets: [] };
 let totalCache: RelicTotalCache = new Map();
 
 scope.onmessage = (event) => {
@@ -84,7 +84,7 @@ scope.onmessage = (event) => {
     if (context == null) throw new Error("Ranking worker not initialized");
     const eligible = computeEligibleRelicCandidates(
       context.applyContext,
-      relicCatalog,
+      relicCatalog.entries,
       message.holdings,
     );
     const eligibleCandidates = eligible.map(candidateRefOf);
