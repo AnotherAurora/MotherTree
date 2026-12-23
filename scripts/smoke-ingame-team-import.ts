@@ -3,7 +3,10 @@
  * Run: npm run smoke:ingame-team-import
  */
 import { decodeIngameTeamCode } from "../src/lib/team-import/ingame-codec";
-import { extractIngameCode } from "../src/lib/team-import/extract-ingame-code";
+import {
+  extractIngameCode,
+  normalizeIngameCode,
+} from "../src/lib/team-import/extract-ingame-code";
 import { fetchSkeydbLineupCatalogs } from "../src/lib/team-import/fetch-skeydb-lineup-catalogs";
 import { buildIngameTokenDictionaries } from "../src/lib/team-import/ingame-token-dictionaries";
 import {
@@ -21,6 +24,54 @@ async function main(): Promise<void> {
 
   const catalogs = await fetchSkeydbLineupCatalogs();
   const dictionaries = buildIngameTokenDictionaries(catalogs);
+
+  {
+    const allowedKeys = new Set(["id", "name", "lineupToken"]);
+    for (const kind of ["awakeners", "wheels", "covenants", "posses"] as const) {
+      const records = catalogs[kind].records;
+      assert(records.length > 0, `${kind}: bundled SKeyDB catalog non-empty`);
+      assert(
+        records.every((record) => {
+          const keys = Object.keys(record);
+          return (
+            keys.every((key) => allowedKeys.has(key)) &&
+            typeof record.id === "string" &&
+            typeof record.name === "string"
+          );
+        }),
+        `${kind}: bundled catalog is trimmed to id/name/lineupToken`,
+      );
+    }
+  }
+
+  {
+    const rejected = (fn: () => unknown): boolean => {
+      try {
+        fn();
+        return false;
+      } catch {
+        return true;
+      }
+    };
+    assert(rejected(() => normalizeIngameCode("")), "rejects empty code");
+    assert(
+      rejected(() => normalizeIngameCode("not a code")),
+      "rejects missing @@ wrapper",
+    );
+    assert(
+      rejected(() => normalizeIngameCode("@@@@")),
+      "rejects empty @@ payload",
+    );
+    assert(
+      rejected(() => normalizeIngameCode(`@@${"a".repeat(600)}@@`)),
+      "rejects oversized code before any reads",
+    );
+    assert(
+      normalizeIngameCode("prefix @@laaIaaaaaaaaaaaaX@@ suffix") ===
+        "@@laaIaaaaaaaaaaaaX@@",
+      "normalizes embedded code",
+    );
+  }
 
   {
     const code = "@@laaIaaaaaaaaaaaaX@@";

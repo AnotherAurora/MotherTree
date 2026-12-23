@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
 import { RelicPicker } from "@/components/relic-picker/relic-picker";
-import { fetchAllPublicTable } from "@/lib/public-read/fetch";
+import {
+  fetchAllPublicTable,
+  fetchPublicTableQuery,
+} from "@/lib/public-read/fetch";
 import {
   buildPublicAwakenerOptions,
   buildPublicGearOptions,
@@ -29,7 +32,10 @@ async function loadRelicPickerOptions() {
     fetchAllPublicTable("covenant"),
     fetchAllPublicTable("covenant_stat_set"),
     fetchAllPublicTable("posse"),
-    fetchAllPublicTable("awakener_tag_manifestation"),
+    fetchPublicTableQuery("awakener_tag_manifestation", {
+      columns: ["awakener_id", "verified"] as const,
+      filters: [{ column: "verified", operator: "eq", value: true }],
+    }),
   ]);
 
   const failure = [

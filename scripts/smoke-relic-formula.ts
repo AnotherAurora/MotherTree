@@ -6,23 +6,44 @@
  * `.reference/relic_astral_reign_research.md`
  * (accountLevel 50, ownedPosseCount 50, no HSR).
  */
+import type { RelicTier } from "../src/lib/assets/relic-tier-backgrounds";
 import { computeReviewTagTotals } from "../src/lib/path-carver/aggregate-tag-scalars";
 import { createManifestationApplyContext } from "../src/lib/path-carver/manifestation-apply";
 import {
+  computeEligibleRelicCandidates,
   computeRelicRanking,
   createRelicRankingContext,
 } from "../src/lib/path-carver/relic-candidates";
-import { computeTotalDamage } from "../src/lib/path-carver/total-damage";
+import {
+  advanceRelicHolding,
+  applyRelicCandidate,
+  deselectRelicHolding,
+  holdingTierOf,
+  nextRelicTier,
+  nextRelicTransition,
+  relicCandidateKey,
+  relicHoldingsKey,
+  relicVariantKey,
+  type RelicHolding,
+} from "../src/lib/path-carver/relic-holdings";
 import {
   buildRelicManifestations,
-  groupRelicsByEffect,
+  groupRelicCandidatesByEffect,
   relicEffectSignature,
   type RelicCatalogEntry,
+  type RelicRtmRow,
 } from "../src/lib/path-carver/relic-manifestations";
+import {
+  clearKnownRelicPercentsForRelics,
+  deriveNegligibleRelicRows,
+  isNegligibleRelicCandidate,
+  recordKnownRelicPercents,
+} from "../src/lib/path-carver/relic-negligible";
 import {
   resolveRelicValueScalar,
   type RelicBaseFormula,
 } from "../src/lib/path-carver/relic-research-curve";
+import { computeTotalDamage } from "../src/lib/path-carver/total-damage";
 import { resolveRelicTooltipRows } from "../src/lib/path-carver/relic-tooltip";
 import {
   createEmptyTeamData,
@@ -299,6 +320,81 @@ function ampInteraction(
   };
 }
 
+function makeRtmRow(
+  input: Pick<RelicRtmRow, "id" | "tagId" | "tagName"> & Partial<RelicRtmRow>,
+): RelicRtmRow {
+  return {
+    triggerCondition: null,
+    valueScalar: 0,
+    instanceCount: 1,
+    kind: "fixed",
+    baseFormula: null,
+    targetType: "aoe",
+    dependencyStat: null,
+    isAccumulating: false,
+    isPercent: false,
+    ...input,
+  };
+}
+
+function makeFamilyEntry(
+  base: {
+    relicId: number;
+    name: string;
+    tier?: string;
+    requiredRealmId?: number | null;
+    requiredRealmId2?: number | null;
+    isDamage?: boolean;
+  },
+  variantRows: Partial<Record<RelicTier, RelicRtmRow[]>>,
+): RelicCatalogEntry {
+  const variants: RelicCatalogEntry["variants"] = {};
+  for (const tier of ["Silver", "Gold", "Cursed"] as const) {
+    const rows = variantRows[tier];
+    if (rows) variants[tier] = { tier, manifestations: rows };
+  }
+  return {
+    relicId: base.relicId,
+    name: base.name,
+    tier: base.tier ?? "Gold",
+    requiredRealmId: base.requiredRealmId ?? null,
+    requiredRealmId2: base.requiredRealmId2 ?? null,
+    isDamage: base.isDamage ?? true,
+    variants,
+  };
+}
+
+function candidateFor(
+  entry: RelicCatalogEntry,
+  tier: RelicTier,
+  replacedTier: RelicTier | null = null,
+) {
+  const ref = { relicId: entry.relicId, tier, replacedTier };
+  return { entry, ...ref, candidateKey: relicCandidateKey(ref) };
+}
+
+function directTeamTotal(
+  teamData: TeamData,
+  damageDealerAwakenerIds: readonly number[],
+  relics: readonly Manifestation[],
+): number {
+  const merged: TeamData = {
+    ...teamData,
+    manifestations: [...teamData.manifestations, ...relics],
+  };
+  const applyContext = createManifestationApplyContext(
+    merged.awakeners,
+    damageDealerAwakenerIds,
+    new Map(),
+    merged.realms,
+    merged.manifestations,
+  );
+  const { totalsByTagId } = computeReviewTagTotals(merged, applyContext, {
+    totalsOnly: true,
+  });
+  return computeTotalDamage(totalsByTagId, merged.tagsById).total;
+}
+
 console.log(
   "\nIntegration — Filigree Agate / Silent Prelude at Account Lv 87 / 56 posses",
 );
@@ -320,30 +416,20 @@ console.log(
     relicId: number,
     name: string,
     valueScalar: number,
-  ): RelicCatalogEntry => ({
-    relicId,
-    name,
-    tier: "Gold",
-    requiredRealmId: null,
-    requiredRealmId2: null,
-    isDamage: true,
-    manifestations: [
-      {
+  ): RelicCatalogEntry => {
+    const rows = [
+      makeRtmRow({
         id: relicId * 1000,
         tagId: strTag.id,
         tagName: strTag.tagName,
-        triggerCondition: null,
         valueScalar,
         instanceCount: 15,
         kind: "computed",
         baseFormula: "esotericResearchDepth",
-        targetType: "aoe",
-        dependencyStat: null,
-        isAccumulating: false,
-        isPercent: false,
-      },
-    ],
-  });
+      }),
+    ];
+    return makeFamilyEntry({ relicId, name }, { Gold: rows });
+  };
 
   const cases: Array<[string, number, number, number]> = [
     ["Filigree Agate", 0.0175, 36, 540],
@@ -351,7 +437,7 @@ console.log(
   ];
   for (const [name, valueScalar, perTrigger, total] of cases) {
     const relic = makeStrRelic(1, name, valueScalar);
-    const injected = buildRelicManifestations(relic, inputs);
+    const injected = buildRelicManifestations(relic, "Gold", inputs);
     assert(
       injected[0]?.valueScalar === total,
       `${name} folded value ${total} (got ${injected[0]?.valueScalar})`,
@@ -376,7 +462,7 @@ console.log(
       `${name} engine total ${total} (got ${totalsByTagId.get(strTag.id)})`,
     );
 
-    const tooltip = resolveRelicTooltipRows(relic, inputs)[0]!;
+    const tooltip = resolveRelicTooltipRows(relic, "Gold", inputs)[0]!;
     assert(
       tooltip.perTrigger === perTrigger &&
         tooltip.instanceCount === 15 &&
@@ -445,58 +531,37 @@ console.log("\nIntegration — relic amplifies an awakener damage tag (affects o
     defaultInteractions: [ampInteraction(1, ampTag, activeTag)],
   };
 
-  const ampRelic: RelicCatalogEntry = {
-    relicId: 1,
-    name: "Weeping Pipe",
-    tier: "Gold",
-    requiredRealmId: null,
-    requiredRealmId2: null,
-    isDamage: true,
-    manifestations: [
-      {
-        id: 9001,
-        tagId: ampTag.id,
-        tagName: ampTag.tagName,
-        triggerCondition: null,
-        valueScalar: 0.5,
-        kind: "fixed",
-        baseFormula: null,
-        targetType: "aoe",
-        dependencyStat: null,
-        isAccumulating: false,
-        isPercent: true,
-      },
-    ],
-  };
-  const strRelic: RelicCatalogEntry = {
-    relicId: 2,
-    name: "No-Interaction Relic",
-    tier: "Gold",
-    requiredRealmId: null,
-    requiredRealmId2: null,
-    isDamage: true,
-    manifestations: [
-      {
-        id: 9002,
-        tagId: strTag.id,
-        tagName: strTag.tagName,
-        triggerCondition: null,
-        valueScalar: 100,
-        kind: "fixed",
-        baseFormula: null,
-        targetType: "aoe",
-        dependencyStat: null,
-        isAccumulating: false,
-        isPercent: false,
-      },
-    ],
-  };
+  const ampRows = [
+    makeRtmRow({
+      id: 9001,
+      tagId: ampTag.id,
+      tagName: ampTag.tagName,
+      valueScalar: 0.5,
+      isPercent: true,
+    }),
+  ];
+  const ampRelic = makeFamilyEntry(
+    { relicId: 1, name: "Weeping Pipe" },
+    { Silver: ampRows, Gold: ampRows },
+  );
+  const strRows = [
+    makeRtmRow({
+      id: 9002,
+      tagId: strTag.id,
+      tagName: strTag.tagName,
+      valueScalar: 100,
+    }),
+  ];
+  const strRelic = makeFamilyEntry(
+    { relicId: 2, name: "No-Interaction Relic" },
+    { Silver: strRows, Gold: strRows },
+  );
 
   const result = computeRelicRanking({
     teamData,
     damageDealerAwakenerIds: [1],
     relicCatalog: [ampRelic, strRelic],
-    selectedRelicIds: [],
+    holdings: [],
     inputs: { accountLevel: 50, ownedPosseCount: 50, hsr: false },
   });
 
@@ -517,7 +582,7 @@ console.log("\nIntegration — relic amplifies an awakener damage tag (affects o
   );
 
   // buildRelicManifestations carries the relic source kind + realm gate.
-  const injected = buildRelicManifestations(ampRelic, {
+  const injected = buildRelicManifestations(ampRelic, "Silver", {
     accountLevel: 50,
     ownedPosseCount: 50,
     hsr: false,
@@ -529,7 +594,7 @@ console.log("\nIntegration — relic amplifies an awakener damage tag (affects o
     teamData,
     damageDealerAwakenerIds: [],
     relicCatalog: [ampRelic, strRelic],
-    selectedRelicIds: [],
+    holdings: [],
     inputs: { accountLevel: 50, ownedPosseCount: 50, hsr: false },
   });
   assert(
@@ -556,30 +621,20 @@ console.log(
     [boostTag.id]: boostTag,
   };
 
-  const relicEntry: RelicCatalogEntry = {
-    relicId: 1,
-    name: "Weeping Pipe",
-    tier: "Gold",
-    requiredRealmId: null,
-    requiredRealmId2: null,
-    isDamage: true,
-    manifestations: [
-      {
-        id: 9001,
-        tagId: ampTag.id,
-        tagName: ampTag.tagName,
-        triggerCondition: null,
-        valueScalar: 0.5,
-        kind: "fixed",
-        baseFormula: null,
-        targetType: "aoe",
-        dependencyStat: null,
-        isAccumulating: false,
-        isPercent: true,
-      },
-    ],
-  };
-  const relicAmp = buildRelicManifestations(relicEntry, {
+  const relicRows = [
+    makeRtmRow({
+      id: 9001,
+      tagId: ampTag.id,
+      tagName: ampTag.tagName,
+      valueScalar: 0.5,
+      isPercent: true,
+    }),
+  ];
+  const relicEntry = makeFamilyEntry(
+    { relicId: 1, name: "Weeping Pipe" },
+    { Silver: relicRows, Gold: relicRows },
+  );
+  const relicAmp = buildRelicManifestations(relicEntry, "Gold", {
     accountLevel: 50,
     ownedPosseCount: 50,
     hsr: false,
@@ -654,76 +709,61 @@ console.log("\nIntegration — identical-effect relics group and share one total
     relicId: number,
     name: string,
     rowId: number,
-  ): RelicCatalogEntry => ({
-    relicId,
-    name,
-    tier: "Gold",
-    requiredRealmId: null,
-    requiredRealmId2: null,
-    isDamage: true,
-    manifestations: [
-      {
+  ): RelicCatalogEntry => {
+    const rows = [
+      makeRtmRow({
         id: rowId,
         tagId: ampTag.id,
         tagName: ampTag.tagName,
-        triggerCondition: null,
         valueScalar: 0.5,
-        kind: "fixed",
-        baseFormula: null,
-        targetType: "aoe",
-        dependencyStat: null,
-        isAccumulating: false,
         isPercent: true,
-      },
-    ],
-  });
+      }),
+    ];
+    return makeFamilyEntry({ relicId, name }, { Silver: rows, Gold: rows });
+  };
   const ampRelic = makeAmpRelic(1, "Weeping Pipe", 9001);
   const ampClone = makeAmpRelic(2, "Weeping Pipe (copy)", 9002);
-  const strRelic: RelicCatalogEntry = {
-    relicId: 3,
-    name: "No-Interaction Relic",
-    tier: "Gold",
-    requiredRealmId: null,
-    requiredRealmId2: null,
-    isDamage: true,
-    manifestations: [
-      {
-        id: 9003,
-        tagId: strTag.id,
-        tagName: strTag.tagName,
-        triggerCondition: null,
-        valueScalar: 100,
-        kind: "fixed",
-        baseFormula: null,
-        targetType: "aoe",
-        dependencyStat: null,
-        isAccumulating: false,
-        isPercent: false,
-      },
-    ],
-  };
+  const strRows = [
+    makeRtmRow({
+      id: 9003,
+      tagId: strTag.id,
+      tagName: strTag.tagName,
+      valueScalar: 100,
+    }),
+  ];
+  const strRelic = makeFamilyEntry(
+    { relicId: 3, name: "No-Interaction Relic" },
+    { Silver: strRows, Gold: strRows },
+  );
+  const ampCand = candidateFor(ampRelic, "Silver");
+  const cloneCand = candidateFor(ampClone, "Silver");
+  const strCand = candidateFor(strRelic, "Silver");
 
-  const groups = groupRelicsByEffect([ampRelic, ampClone, strRelic], inputs);
+  const groups = groupRelicCandidatesByEffect(
+    [ampCand, cloneCand, strCand],
+    inputs,
+  );
   assert(
-    groups.representativeOf.get(ampClone.relicId) === ampRelic.relicId,
+    groups.representativeOf.get(cloneCand.candidateKey) ===
+      ampCand.candidateKey,
     "clone maps to the first catalog representative",
   );
   assert(
-    groups.sizeOf.get(ampRelic.relicId) === 2,
-    `amp group size 2 (got ${groups.sizeOf.get(ampRelic.relicId)})`,
+    groups.sizeOf.get(ampCand.candidateKey) === 2,
+    `amp group size 2 (got ${groups.sizeOf.get(ampCand.candidateKey)})`,
   );
   assert(
-    groups.sizeOf.get(strRelic.relicId) === 1,
+    groups.sizeOf.get(strCand.candidateKey) === 1,
     "distinct effect has its own group",
   );
   assert(
-    relicEffectSignature(ampRelic, inputs) ===
-      relicEffectSignature(ampClone, inputs),
+    relicEffectSignature(ampRelic, "Silver", inputs) ===
+      relicEffectSignature(ampClone, "Silver", inputs),
     "identical effects share a signature",
   );
   assert(
-    relicEffectSignature(ampRelic, inputs) !==
-      relicEffectSignature(strRelic, inputs),
+    relicEffectSignature(ampRelic, "Silver", inputs) !==
+      relicEffectSignature(strRelic, "Silver", inputs),
     "different effects have different signatures",
   );
 
@@ -731,7 +771,7 @@ console.log("\nIntegration — identical-effect relics group and share one total
     teamData,
     damageDealerAwakenerIds: [1],
     relicCatalog: [ampRelic, ampClone, strRelic],
-    selectedRelicIds: [],
+    holdings: [],
     inputs,
   });
   const rowA = result.ranked.find((r) => r.entry.relicId === ampRelic.relicId);
@@ -746,9 +786,9 @@ console.log("\nIntegration — identical-effect relics group and share one total
     `grouped relics report groupSize 2 (got ${rowA?.groupSize}, ${rowB?.groupSize})`,
   );
   assert(
-    rowA?.representativeId === ampRelic.relicId &&
-      rowB?.representativeId === ampRelic.relicId,
-    `grouped relics share representative ${ampRelic.relicId} (got ${rowA?.representativeId}, ${rowB?.representativeId})`,
+    rowA?.representativeKey === ampCand.candidateKey &&
+      rowB?.representativeKey === ampCand.candidateKey,
+    `grouped candidates share representative ${ampCand.candidateKey} (got ${rowA?.representativeKey}, ${rowB?.representativeKey})`,
   );
   const strRow = result.ranked.find((r) => r.entry.relicId === strRelic.relicId);
   assert(
@@ -756,8 +796,8 @@ console.log("\nIntegration — identical-effect relics group and share one total
     `distinct relic unaffected by grouping (got ${strRow?.total}, size ${strRow?.groupSize})`,
   );
   assert(
-    strRow?.representativeId === strRelic.relicId,
-    `distinct relic is its own representative (got ${strRow?.representativeId})`,
+    strRow?.representativeKey === strCand.candidateKey,
+    `distinct relic is its own representative (got ${strRow?.representativeKey})`,
   );
 
   // Selecting one member must not disturb the other member's ranking.
@@ -765,7 +805,7 @@ console.log("\nIntegration — identical-effect relics group and share one total
     teamData,
     damageDealerAwakenerIds: [1],
     relicCatalog: [ampRelic, ampClone, strRelic],
-    selectedRelicIds: [ampRelic.relicId],
+    holdings: [{ relicId: ampRelic.relicId, tier: "Silver" }],
     inputs,
   });
   const cloneAfter = afterPick.ranked.find(
@@ -778,8 +818,8 @@ console.log("\nIntegration — identical-effect relics group and share one total
       ...teamData,
       manifestations: [
         ...teamData.manifestations,
-        ...buildRelicManifestations(ampRelic, inputs),
-        ...buildRelicManifestations(ampClone, inputs),
+        ...buildRelicManifestations(ampRelic, "Silver", inputs),
+        ...buildRelicManifestations(ampClone, "Silver", inputs),
       ],
     };
     const { totalsByTagId } = computeReviewTagTotals(merged, applyContext, {
@@ -794,6 +834,299 @@ console.log("\nIntegration — identical-effect relics group and share one total
   assert(
     cloneAfter?.groupSize === 1,
     `selected member leaves the unselected clone with its own group (got ${cloneAfter?.groupSize})`,
+  );
+}
+
+console.log("\nUnit — Silver/Gold holding transitions and invariants");
+{
+  assert(nextRelicTier("Gold", null) === "Silver", "Gold family unowned -> Silver");
+  assert(
+    nextRelicTier("Gold", "Silver") === "Gold",
+    "Gold family held Silver -> Gold",
+  );
+  assert(nextRelicTier("Gold", "Gold") === null, "Gold family held Gold -> finished");
+  assert(nextRelicTier("Cursed", null) === "Cursed", "Cursed unowned -> Cursed");
+  assert(nextRelicTier("Cursed", "Cursed") === null, "Cursed held -> finished");
+
+  const directGold = advanceRelicHolding([], 1, "Gold", "Gold");
+  assert(directGold.length === 0, "selecting Gold directly from unowned is invalid");
+  const heldSilver = advanceRelicHolding([], 1, "Gold", "Silver");
+  assert(
+    heldSilver.length === 1 &&
+      holdingTierOf(heldSilver, 1) === "Silver",
+    "unowned Gold family adds Silver",
+  );
+  const heldGold = advanceRelicHolding(heldSilver, 1, "Gold", "Gold");
+  assert(
+    heldGold.length === 1 && holdingTierOf(heldGold, 1) === "Gold",
+    "Silver replaces with Gold (never holds both)",
+  );
+  const impossible = applyRelicCandidate(
+    [{ relicId: 1, tier: "Silver" }],
+    { relicId: 1, tier: "Gold" },
+  );
+  assert(
+    impossible.length === 1 && impossible[0]?.tier === "Gold",
+    "applying Gold candidate replaces Silver",
+  );
+  const steppedDown = deselectRelicHolding(heldGold, 1);
+  assert(
+    steppedDown.length === 1 && holdingTierOf(steppedDown, 1) === "Silver",
+    "deselecting Gold steps down to Silver",
+  );
+  const removed = deselectRelicHolding(steppedDown, 1);
+  assert(removed.length === 0, "deselecting Silver removes it");
+  const cursed = advanceRelicHolding([], 2, "Cursed", "Cursed");
+  assert(
+    cursed.length === 1 && holdingTierOf(cursed, 2) === "Cursed",
+    "Cursed family adds Cursed",
+  );
+  assert(
+    deselectRelicHolding(cursed, 2).length === 0,
+    "deselecting Cursed removes it",
+  );
+  assert(
+    nextRelicTransition(heldSilver, 1, "Cursed") === null,
+    "invalid family/tier holding has no transition",
+  );
+  assert(
+    relicHoldingsKey([
+      { relicId: 2, tier: "Gold" },
+      { relicId: 1, tier: "Silver" },
+    ]) ===
+      relicHoldingsKey([
+        { relicId: 1, tier: "Silver" },
+        { relicId: 2, tier: "Gold" },
+      ]),
+    "holdings keys are tier-aware and order-independent",
+  );
+  assert(
+    relicVariantKey(1, "Silver") !== relicVariantKey(1, "Gold"),
+    "variant keys distinguish tiers",
+  );
+}
+
+console.log(
+  "\nIntegration — Silver baseline, Gold upgrade, cache and negligible isolation",
+);
+{
+  const activeTag = makeTag(1, "Attacker.Active Damage", { layer: "pre_add" });
+  const ampTag = makeTag(2, "Support.Damage AMP", { isPercent: true });
+  const tagsById: Record<number, Tag> = {
+    [activeTag.id]: activeTag,
+    [ampTag.id]: ampTag,
+  };
+  const awakeners = [makeAwakener(1)];
+  const teamData: TeamData = {
+    ...createEmptyTeamData(),
+    awakeners,
+    tagsById,
+    manifestations: [makeActiveDamageManifestation(activeTag, 1000)],
+    defaultInteractions: [ampInteraction(1, ampTag, activeTag)],
+  };
+  const inputs = { accountLevel: 50, ownedPosseCount: 50, hsr: false };
+  const relic = makeFamilyEntry(
+    { relicId: 1, name: "Upgrade Relic" },
+    {
+      Silver: [
+        makeRtmRow({
+          id: 9101,
+          tagId: ampTag.id,
+          tagName: ampTag.tagName,
+          valueScalar: 0.25,
+          isPercent: true,
+        }),
+      ],
+      Gold: [
+        makeRtmRow({
+          id: 9102,
+          tagId: ampTag.id,
+          tagName: ampTag.tagName,
+          valueScalar: 0.5,
+          isPercent: true,
+        }),
+      ],
+    },
+  );
+  const totalCache = new Map<string, number>();
+
+  const unowned = computeRelicRanking({
+    teamData,
+    damageDealerAwakenerIds: [1],
+    relicCatalog: [relic],
+    holdings: [],
+    inputs,
+    totalCache,
+  });
+  assert(
+    unowned.ranked.length === 1 &&
+      unowned.ranked[0]?.tier === "Silver" &&
+      unowned.ranked[0]?.replacedTier === null,
+    "unowned Gold family offers Silver only",
+  );
+  assert(
+    unowned.ranked[0]?.total === 1250 &&
+      Math.abs((unowned.ranked[0]?.percentIncrease ?? 0) - 25) < 1e-9,
+    `unowned Silver total 1250 (+25%), got ${unowned.ranked[0]?.total}/${unowned.ranked[0]?.percentIncrease}`,
+  );
+
+  const silverHeld: RelicHolding[] = [{ relicId: 1, tier: "Silver" }];
+  const upgrade = computeRelicRanking({
+    teamData,
+    damageDealerAwakenerIds: [1],
+    relicCatalog: [relic],
+    holdings: silverHeld,
+    inputs,
+    totalCache,
+  });
+  assert(
+    upgrade.baselineTotal === 1250,
+    `Silver baseline is 1250 (got ${upgrade.baselineTotal})`,
+  );
+  assert(
+    upgrade.ranked.length === 1 &&
+      upgrade.ranked[0]?.tier === "Gold" &&
+      upgrade.ranked[0]?.replacedTier === "Silver",
+    "Silver holding offers Gold upgrade only",
+  );
+  assert(
+    upgrade.ranked[0]?.total === 1500,
+    `Gold upgrade total 1500 (got ${upgrade.ranked[0]?.total})`,
+  );
+  const directGoldTotal = directTeamTotal(
+    teamData,
+    [1],
+    buildRelicManifestations(relic, "Gold", inputs),
+  );
+  assert(
+    upgrade.ranked[0]?.total === directGoldTotal,
+    `Gold upgrade equals direct Gold-only team total ${directGoldTotal} (got ${upgrade.ranked[0]?.total})`,
+  );
+  assert(
+    Math.abs((upgrade.ranked[0]?.percentIncrease ?? 0) - 20) < 1e-9,
+    `Gold upgrade % is marginal over Silver baseline +20% (got ${upgrade.ranked[0]?.percentIncrease})`,
+  );
+
+  const goldHeld = computeRelicRanking({
+    teamData,
+    damageDealerAwakenerIds: [1],
+    relicCatalog: [relic],
+    holdings: [{ relicId: 1, tier: "Gold" }],
+    inputs,
+    totalCache,
+  });
+  assert(
+    goldHeld.ranked.length === 0 && goldHeld.baselineTotal === 1500,
+    "Gold holding finishes family and removes candidate while retaining baseline",
+  );
+
+  // Cache keys include tier and never collide across holdings.
+  const silverKey = `${Object.values(inputs).slice(0, 2).join(":")}:0|${relicHoldingsKey(silverHeld)}`;
+  const goldKey = `${Object.values(inputs).slice(0, 2).join(":")}:0|${relicHoldingsKey([{ relicId: 1, tier: "Gold" }])}`;
+  assert(
+    totalCache.has(silverKey) && totalCache.has(goldKey),
+    "cache stores distinct Silver and Gold holdings entries",
+  );
+
+  // Negligible Silver classification is keyed by tier and does not hide Gold.
+  const knownPercents = new Map<string, number>();
+  recordKnownRelicPercents(knownPercents, unowned.ranked);
+  assert(
+    isNegligibleRelicCandidate({ relicId: 1, tier: "Silver" }, knownPercents, 30),
+    "negligible threshold classifies Silver candidate",
+  );
+  assert(
+    !isNegligibleRelicCandidate({ relicId: 1, tier: "Gold" }, knownPercents, 30),
+    "Gold candidate is not collided with Silver classification",
+  );
+  const eligibleAfterSilver = computeEligibleRelicCandidates(
+    createRelicRankingContext(teamData, [1]).applyContext,
+    [relic],
+    silverHeld,
+  );
+  assert(
+    deriveNegligibleRelicRows(eligibleAfterSilver, knownPercents, 30).length === 0 &&
+      eligibleAfterSilver.length === 1 &&
+      eligibleAfterSilver[0]?.tier === "Gold",
+    "negligible Silver evaluation does not suppress Gold upgrade",
+  );
+  clearKnownRelicPercentsForRelics(knownPercents, [1]);
+  assert(
+    knownPercents.size === 0,
+    "advancing/stepping down clears obsolete tier classification",
+  );
+
+  // Two upgrades with equal Gold effects but different replaced Silver effects
+  // must not share a group/total.
+  const relicB = makeFamilyEntry(
+    { relicId: 2, name: "Upgrade Relic B" },
+    {
+      Silver: [
+        makeRtmRow({
+          id: 9201,
+          tagId: ampTag.id,
+          tagName: ampTag.tagName,
+          valueScalar: 0.1,
+          isPercent: true,
+        }),
+      ],
+      Gold: [
+        makeRtmRow({
+          id: 9202,
+          tagId: ampTag.id,
+          tagName: ampTag.tagName,
+          valueScalar: 0.5,
+          isPercent: true,
+        }),
+      ],
+    },
+  );
+  const bothSilver: RelicHolding[] = [
+    { relicId: 1, tier: "Silver" },
+    { relicId: 2, tier: "Silver" },
+  ];
+  const upgradeGroups = groupRelicCandidatesByEffect(
+    computeEligibleRelicCandidates(
+      createRelicRankingContext(teamData, [1]).applyContext,
+      [relic, relicB],
+      bothSilver,
+    ),
+    inputs,
+  );
+  assert(
+    [...upgradeGroups.sizeOf.values()].every((size) => size === 1),
+    "upgrades with different replaced Silver effects are not grouped",
+  );
+  const bothUpgrade = computeRelicRanking({
+    teamData,
+    damageDealerAwakenerIds: [1],
+    relicCatalog: [relic, relicB],
+    holdings: bothSilver,
+    inputs,
+  });
+  const rowUpgradeA = bothUpgrade.ranked.find(
+    (r) => r.entry.relicId === relic.relicId,
+  );
+  const rowUpgradeB = bothUpgrade.ranked.find(
+    (r) => r.entry.relicId === relicB.relicId,
+  );
+  const directUpgradeA = directTeamTotal(teamData, [1], [
+    ...buildRelicManifestations(relic, "Gold", inputs),
+    ...buildRelicManifestations(relicB, "Silver", inputs),
+  ]);
+  const directUpgradeB = directTeamTotal(teamData, [1], [
+    ...buildRelicManifestations(relic, "Silver", inputs),
+    ...buildRelicManifestations(relicB, "Gold", inputs),
+  ]);
+  assert(
+    rowUpgradeA?.total === directUpgradeA &&
+      rowUpgradeB?.total === directUpgradeB &&
+      rowUpgradeA?.total !== rowUpgradeB?.total,
+    `upgrade totals are per replaced Silver effect (${rowUpgradeA?.total} vs ${rowUpgradeB?.total})`,
+  );
+  assert(
+    rowUpgradeA?.groupSize === 1 && rowUpgradeB?.groupSize === 1,
+    "upgrade rows report separate groups",
   );
 }
 

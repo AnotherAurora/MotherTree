@@ -3,6 +3,11 @@
  * Run: npx tsx scripts/smoke-tentacle-crit.ts
  */
 import { applyInteractions } from "../src/lib/path-carver/apply-interactions";
+import {
+  buildHitCountByManifestationKey,
+  buildLayerAProviderPool,
+  manifestationHitCountKey,
+} from "../src/lib/path-carver/copy-instances";
 import { buildAwakenersById } from "../src/lib/path-carver/effective-value-scalar";
 import {
   ATTACKER_TENTACLE_TAG_ID,
@@ -596,6 +601,126 @@ console.log("Part M — formatTentacleCritDetail");
   assert(
     detail === "base=ceil%(1.2/2)=1 aoe=0.15 nonAoe=0.8→ceil%(0.8/4)=1 total=2.15",
     `detail format (got ${detail})`,
+  );
+}
+
+console.log("Part N — copied Support.Crit rows multiply by hitCount");
+{
+  const awakener = makeAwakener({ id: 1 });
+  const copiedDmg = makeManifestation({
+    id: 20,
+    awakenerId: 1,
+    tagId: critDmgTag.id,
+    tagName: critDmgTag.tagName,
+    valueScalar: 0.2,
+    targetType: "aoe",
+  });
+  const copiedRate = makeManifestation({
+    id: 21,
+    awakenerId: 1,
+    tagId: critRateTag.id,
+    tagName: critRateTag.tagName,
+    valueScalar: 0.1,
+    targetType: "self",
+  });
+  const hitCountedScalarByManifestationKey = new Map<string, number>([
+    [manifestationHitCountKey(copiedDmg), 0.2 * 3],
+    [manifestationHitCountKey(copiedRate), 0.1 * 3],
+  ]);
+  const dmg = computeTentacleCritDamage(
+    emptyInput({
+      awakeners: [awakener],
+      appliedManifestations: [copiedDmg],
+      hitCountedScalarByManifestationKey,
+    }),
+  );
+  assert(
+    Math.abs(dmg.supportAoeSum - 0.6) < 1e-9,
+    `copied aoe crit damage ×3 = 0.6 (got ${dmg.supportAoeSum})`,
+  );
+  assert(
+    Math.abs(dmg.total - 0.6) < 1e-9,
+    `crit damage total = 0.6 (got ${dmg.total})`,
+  );
+  const rate = computeTentacleCritRate(
+    emptyInput({
+      awakeners: [awakener],
+      appliedManifestations: [copiedRate],
+      hitCountedScalarByManifestationKey,
+    }),
+  );
+  assert(
+    Math.abs(rate.supportNonAoeSum - 0.3) < 1e-9,
+    `copied self crit rate ×3 = 0.3 (got ${rate.supportNonAoeSum})`,
+  );
+  assert(
+    rate.supportNonAoePart === 0.08,
+    `nonAoePart ceil%(0.3/4) = 0.08 (got ${rate.supportNonAoePart})`,
+  );
+
+  const providerTag = makeTag(9001, "Support.Copy.Provider");
+  const integrationTags: Record<number, Tag> = {
+    ...tagsById,
+    [providerTag.id]: providerTag,
+  };
+  const tentacle = makeManifestation({
+    id: 30,
+    tagId: tentacleTag.id,
+    tagName: tentacleTag.tagName,
+    valueScalar: 10,
+  });
+  const tdu = makeManifestation({
+    id: 31,
+    tagId: tduTag.id,
+    tagName: tduTag.tagName,
+    valueScalar: 2,
+    targetType: "aoe",
+  });
+  const crit = makeManifestation({
+    id: 32,
+    tagId: critDmgTag.id,
+    tagName: critDmgTag.tagName,
+    valueScalar: 0.5,
+    targetType: "aoe",
+    copyProviderGroupId: 1,
+    copyProviderGroupName: "Copied Crit Damage",
+    copyProviderTagIds: [providerTag.id],
+  });
+  const provider = makeManifestation({
+    id: 33,
+    tagId: providerTag.id,
+    tagName: providerTag.tagName,
+    valueScalar: 2,
+    sourceKind: "relic",
+    awakenerId: null,
+  });
+  const manifests = [tentacle, tdu, crit, provider];
+  const awakenersById = buildAwakenersById([awakener]);
+  const pool = buildLayerAProviderPool(manifests, awakenersById, integrationTags);
+  const hitCountByManifestationKey = buildHitCountByManifestationKey(
+    manifests,
+    pool,
+  );
+  const result = applyInteractions({
+    manifestations: manifests,
+    appliedManifestations: manifests,
+    defaultInteractions: [],
+    tagsById: integrationTags,
+    awakenersById,
+    hitCountByManifestationKey,
+  });
+  assert(
+    (result.totalsByTagId.get(tentacleTag.id) ?? 0) === 50,
+    `Tentacle 20 × (1 + 0.5×3) = 50 (got ${result.totalsByTagId.get(tentacleTag.id)})`,
+  );
+  const critDetail = result.steps.find(
+    (s) => s.kind === "special" && s.label === TENTACLE_CRIT_DAMAGE_LABEL,
+  );
+  assert(
+    critDetail != null &&
+      critDetail.kind === "special" &&
+      critDetail.detail.includes("aoe=1.5"),
+    `Tentacle Crit Damage detail uses aoe=1.5 (got ${critDetail?.kind === "special" ? critDetail.detail : ""})`,
   );
 }
 

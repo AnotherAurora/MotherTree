@@ -11,6 +11,10 @@
  */
 import { applyInteractions } from "../src/lib/path-carver/apply-interactions";
 import {
+  buildHitCountByManifestationKey,
+  buildLayerAProviderPool,
+} from "../src/lib/path-carver/copy-instances";
+import {
   applyActiveDamageToBleedConversion,
   ATTACKER_NON_ACTIVE_DAMAGE_BLEED_DAMAGE_TAG_ID,
   computeBleedDamageAmount,
@@ -438,6 +442,105 @@ console.log("\nIntegration — self 181 uses own Active Damage only");
       0) === 500,
     `self Bleed Damage 500 = own AD 1000 × 0.5, no Tentacle (got ${result.totalsByTagId.get(ATTACKER_NON_ACTIVE_DAMAGE_BLEED_DAMAGE_TAG_ID)})`,
   );
+}
+
+console.log("\nIntegration — copied Bleed Trigger amplifies converted synthetic");
+{
+  const awakener = makeAwakener({ id: 1 });
+  const providerTag = makeTag(9001, "Support.Copy.Provider");
+  const tagsById: Record<number, Tag> = {
+    [adToBleedTag.id]: adToBleedTag,
+    [activeTag.id]: activeTag,
+    [bleedDamageTag.id]: bleedDamageTag,
+    [bleedTriggerTag.id]: bleedTriggerTag,
+    [providerTag.id]: providerTag,
+  };
+  const manifests = [
+    makeManifestation({
+      id: 1,
+      tagId: adToBleedTag.id,
+      tagName: adToBleedTag.tagName,
+      valueScalar: 0.3,
+      awakenerId: 1,
+    }),
+    makeManifestation({
+      id: 2,
+      tagId: activeTag.id,
+      tagName: activeTag.tagName,
+      valueScalar: 8690,
+      awakenerId: 1,
+    }),
+    makeManifestation({
+      id: 3,
+      tagId: bleedTriggerTag.id,
+      tagName: bleedTriggerTag.tagName,
+      valueScalar: 0.3,
+      awakenerId: 1,
+      copyProviderGroupId: 1,
+      copyProviderGroupName: "Copied Bleed Trigger",
+      copyProviderTagIds: [providerTag.id],
+    }),
+    makeManifestation({
+      id: 4,
+      tagId: bleedTriggerTag.id,
+      tagName: bleedTriggerTag.tagName,
+      valueScalar: 0.3,
+      awakenerId: 1,
+    }),
+    makeManifestation({
+      id: 5,
+      tagId: providerTag.id,
+      tagName: providerTag.tagName,
+      valueScalar: 2,
+      sourceKind: "relic",
+      awakenerId: null,
+    }),
+  ];
+  const awakenersById = buildAwakenersById([awakener]);
+  const pool = buildLayerAProviderPool(manifests, awakenersById, tagsById);
+  const hitCountByManifestationKey = buildHitCountByManifestationKey(
+    manifests,
+    pool,
+  );
+  const result = applyInteractions({
+    manifestations: manifests,
+    appliedManifestations: manifests,
+    defaultInteractions: [
+      makeInteraction({
+        id: 105,
+        modifierTagId: bleedTriggerTag.id,
+        modifierTagName: bleedTriggerTag.tagName,
+        targetTagId: bleedDamageTag.id,
+        targetTagName: bleedDamageTag.tagName,
+        mathOperation: "multiply_one_plus",
+      }),
+    ],
+    tagsById,
+    awakenersById,
+    hitCountByManifestationKey,
+  });
+  assert(
+    Math.abs((result.totalsByTagId.get(bleedTriggerTag.id) ?? 0) - 1.2) <
+      1e-9,
+    `copied Bleed Trigger total = 1.2 (got ${result.totalsByTagId.get(bleedTriggerTag.id)})`,
+  );
+  const bleedDamage =
+    result.totalsByTagId.get(ATTACKER_NON_ACTIVE_DAMAGE_BLEED_DAMAGE_TAG_ID) ??
+    0;
+  assert(
+    bleedDamage === 5736,
+    `converted bleed 2607 × 2.2 = 5736 (got ${bleedDamage})`,
+  );
+  assert(
+    bleedDamage !== 4172,
+    "not single-hit trigger 2607 × 1.6 = 4172",
+  );
+  const conversionStep = result.steps.find(
+    (s) =>
+      s.kind === "special" &&
+      s.detail.includes("bleedDamage=2607"),
+  );
+  assert(conversionStep != null, "conversion detail bleedDamage=2607");
 }
 
 console.log("\nAll Active Damage to Bleed smoke tests passed.");

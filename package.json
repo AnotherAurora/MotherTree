@@ -25,6 +25,7 @@
     "smoke:kit-pack-arg-meta": "tsx scripts/smoke-kit-pack-arg-meta.ts",
     "smoke:kit-reader-steal": "tsx scripts/smoke-kit-reader-steal.ts",
     "smoke:ingame-team-import": "tsx scripts/smoke-ingame-team-import.ts",
+    "smoke:relic-picker-data": "tsx --env-file=.env.local scripts/smoke-relic-picker-data.ts",
     "smoke:all-tentacle-attack": "tsx scripts/smoke-all-tentacle-attack.ts",
     "smoke:active-damage-to-bleed": "tsx scripts/smoke-active-damage-to-bleed.ts",
     "smoke:relic-formula": "tsx scripts/smoke-relic-formula.ts",

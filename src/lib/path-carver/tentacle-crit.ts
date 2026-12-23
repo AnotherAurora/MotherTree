@@ -2,6 +2,7 @@ import {
   effectiveManifestationScalar,
   type EffectiveScalarOptions,
 } from "@/lib/path-carver/effective-value-scalar";
+import { manifestationHitCountKey } from "@/lib/path-carver/copy-instances";
 import type { Awakener, Manifestation, Tag } from "@/lib/team-data/types";
 
 /** Support.Crit Damage — exact id only (not Support.Crit Damage.*). */
@@ -28,6 +29,11 @@ export type ComputeTentacleCritInput = {
   awakenersById: ReadonlyMap<number, Awakener>;
   tagsById: Readonly<Record<number, Tag>>;
   scalarOpts?: EffectiveScalarOptions;
+  /**
+   * sourceKind:id → post-interaction finishedOnce × hitCount (subject-loop
+   * convention). When absent for a row, falls back to raw effective scalar.
+   */
+  hitCountedScalarByManifestationKey?: ReadonlyMap<string, number>;
 };
 
 type SupportCritBuckets = {
@@ -61,12 +67,15 @@ function sumSupportCritExact(
     if (m.tagId !== tagId) continue;
     if (m.isBaseStatTransfer) continue;
     if (m.buffTargetTypeRestriction != null) continue;
-    const scalar = effectiveManifestationScalar(
-      m,
-      input.awakenersById,
-      input.tagsById,
-      input.scalarOpts,
-    );
+    const key = manifestationHitCountKey(m);
+    const scalar =
+      input.hitCountedScalarByManifestationKey?.get(key) ??
+      effectiveManifestationScalar(
+        m,
+        input.awakenersById,
+        input.tagsById,
+        input.scalarOpts,
+      );
     if (scalar === 0) continue;
     if (m.targetType === "aoe") {
       aoe += scalar;

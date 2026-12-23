@@ -14,7 +14,6 @@ import {
 } from "@/lib/path-carver/death-resist-trigger";
 import {
   buildAwakenersById,
-  effectiveManifestationScalar,
   sumTeamRealmMastery,
   type EffectiveScalarOptions,
 } from "@/lib/path-carver/effective-value-scalar";
@@ -127,15 +126,17 @@ function sumMaxHpUpTotal(
   manifestations: readonly Manifestation[],
   awakenersById: ReadonlyMap<number, Awakener>,
   tagsById: Readonly<Record<number, Tag>>,
-  scalarOpts?: EffectiveScalarOptions,
+  scalarOpts: EffectiveScalarOptions | undefined,
+  providerPool: ReadonlyMap<number, number>,
 ): number {
   let total = 0;
   for (const m of manifestations) {
     if (m.tagId !== DEFENDER_MAX_HP_UP_TAG_ID) continue;
-    total += effectiveManifestationScalar(
+    total += layerAContribution(
       m,
       awakenersById,
       tagsById,
+      providerPool,
       scalarOpts,
     );
   }
@@ -151,15 +152,17 @@ function sumAdditionalMaxHpTotal(
   manifestations: readonly Manifestation[],
   awakenersById: ReadonlyMap<number, Awakener>,
   tagsById: Readonly<Record<number, Tag>>,
-  scalarOpts?: EffectiveScalarOptions,
+  scalarOpts: EffectiveScalarOptions | undefined,
+  providerPool: ReadonlyMap<number, number>,
 ): number {
   let total = 0;
   for (const m of manifestations) {
     if (m.tagId !== SPECIAL_ADDITIONAL_TEAM_MAX_HP_TAG_ID) continue;
-    total += effectiveManifestationScalar(
+    total += layerAContribution(
       m,
       awakenersById,
       tagsById,
+      providerPool,
       scalarOpts,
     );
   }
@@ -278,13 +281,20 @@ export function computeReviewTagTotals(
     teamRealms: applyContext.teamRealms,
   };
   // Full tag 12 Layer A total: ATM/other + base-stat transfers (not awakener column alone).
+  const earlyProviderPool = buildLayerAProviderPool(
+    [...appliedNullTrigger, ...transfers],
+    awakenersById,
+    teamData.tagsById,
+    earlyScalarOpts,
+  );
   let baseDeathResistTotal = 0;
   let directInMissionTotal = 0;
   for (const m of [...appliedNullTrigger, ...transfers]) {
-    const scalar = effectiveManifestationScalar(
+    const scalar = layerAContribution(
       m,
       awakenersById,
       teamData.tagsById,
+      earlyProviderPool,
       earlyScalarOpts,
     );
     if (scalar === 0) continue;
@@ -305,10 +315,11 @@ export function computeReviewTagTotals(
   let keyflareTotal = 0;
   let posseCostIncrease = 0;
   for (const m of [...appliedNullTrigger, ...transfers, ...derived]) {
-    const scalar = effectiveManifestationScalar(
+    const scalar = layerAContribution(
       m,
       awakenersById,
       teamData.tagsById,
+      earlyProviderPool,
       earlyScalarOpts,
     );
     if (scalar === 0) continue;
@@ -425,12 +436,19 @@ export function computeReviewTagTotals(
     ...appliedTriggered,
   ];
 
+  const postTriggerProviderPool = buildLayerAProviderPool(
+    appliedBeforeTentacle,
+    awakenersById,
+    teamData.tagsById,
+    earlyScalarOpts,
+  );
   // Pre-interaction Max HP Up (includes DR-reduction synthetic + record rows).
   const maxHpUpTotal = sumMaxHpUpTotal(
     appliedBeforeTentacle,
     awakenersById,
     teamData.tagsById,
     earlyScalarOpts,
+    postTriggerProviderPool,
   );
   // Special.Additional Team Max HP — flat, dependency-scaled, exempt from Max HP Up.
   const additionalMaxHp = sumAdditionalMaxHpTotal(
@@ -438,6 +456,7 @@ export function computeReviewTagTotals(
     awakenersById,
     teamData.tagsById,
     earlyScalarOpts,
+    postTriggerProviderPool,
   );
   const teamMaxHp = computeTeamMaxHp({
     awakeners: totalAwakeners,
@@ -462,13 +481,21 @@ export function computeReviewTagTotals(
   let tentacleSynth: Manifestation | null = null;
   let tentacleSteps: ScalarMathStep[] = [];
   if (tentacleMode != null) {
+    const baseTentacleAmpSource = [...appliedNullTrigger, ...baseTransfers];
+    const baseTentacleAmpPool = buildLayerAProviderPool(
+      baseTentacleAmpSource,
+      awakenersById,
+      teamData.tagsById,
+      earlyScalarOpts,
+    );
     let damageAmpTotal = 0;
-    for (const m of [...appliedNullTrigger, ...baseTransfers]) {
+    for (const m of baseTentacleAmpSource) {
       if (m.tagId !== SUPPORT_DAMAGE_AMP_TAG_ID) continue;
-      damageAmpTotal += effectiveManifestationScalar(
+      damageAmpTotal += layerAContribution(
         m,
         awakenersById,
         teamData.tagsById,
+        baseTentacleAmpPool,
         earlyScalarOpts,
       );
     }

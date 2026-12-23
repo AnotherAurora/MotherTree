@@ -1267,6 +1267,7 @@ export type Database = {
           relic_id: number
           tag_id: number
           target_type: Database["public"]["Enums"]["target_type"] | null
+          tier: Database["public"]["Enums"]["relic_tier"]
           trigger_condition: number | null
           updated_at: string | null
           value_scalar: number | null
@@ -1289,6 +1290,7 @@ export type Database = {
           relic_id: number
           tag_id: number
           target_type?: Database["public"]["Enums"]["target_type"] | null
+          tier: Database["public"]["Enums"]["relic_tier"]
           trigger_condition?: number | null
           updated_at?: string | null
           value_scalar?: number | null
@@ -1310,6 +1312,7 @@ export type Database = {
           relic_id?: number
           tag_id?: number
           target_type?: Database["public"]["Enums"]["target_type"] | null
+          tier?: Database["public"]["Enums"]["relic_tier"]
           trigger_condition?: number | null
           updated_at?: string | null
           value_scalar?: number | null
@@ -1707,6 +1710,7 @@ export type Database = {
         | "esotericResearchDepth"
         | "occultResearchDepth"
         | "accountStageGrowth"
+      relic_tier: "Silver" | "Gold" | "Cursed"
       source_type: "command card" | "exalt" | "rouse" | "talent" | "buff"
       target_type: "self" | "single" | "aoe"
     }
@@ -1887,6 +1891,7 @@ export const Constants = {
         "occultResearchDepth",
         "accountStageGrowth",
       ],
+      relic_tier: ["Silver", "Gold", "Cursed"],
       source_type: ["command card", "exalt", "rouse", "talent", "buff"],
       target_type: ["self", "single", "aoe"],
     },

@@ -115,7 +115,9 @@ async function main() {
 
   console.log("\nSync complete.");
   console.log(`  SKEYDB_COMMIT: ${newSha}`);
-  console.log("  Commit: src/lib/assets/skeydb-base.ts, src/lib/assets/maps/*, sample-data/skeydb-asset-names/*");
+  console.log(
+    "  Commit: src/lib/assets/skeydb-base.ts, src/lib/assets/maps/*, src/lib/team-import/generated/skeydb-lineup-catalogs.json, sample-data/skeydb-asset-names/*",
+  );
 }
 
 main().catch((error: unknown) => {

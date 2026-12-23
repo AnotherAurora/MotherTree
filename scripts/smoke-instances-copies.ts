@@ -49,8 +49,18 @@ function makeAwakener(partial: Partial<Awakener> & { id: number }): Awakener {
   };
 }
 
-function makeTag(id: number, tagName: string): Tag {
-  return { id, tagName, layer: null, isPercent: false, isAdditive: true };
+function makeTag(
+  id: number,
+  tagName: string,
+  opts: { isPercent?: boolean; isAdditive?: boolean; layer?: Tag["layer"] } = {},
+): Tag {
+  return {
+    id,
+    tagName,
+    layer: opts.layer === undefined ? null : opts.layer,
+    isPercent: opts.isPercent ?? false,
+    isAdditive: opts.isAdditive ?? true,
+  };
 }
 
 function makeManifestation(
@@ -329,6 +339,347 @@ function main(): void {
       assert(hitStep.hitCount === 3, "hitCount step hitCount = 3");
       assert(hitStep.after === 45, "hitCount step after = 45");
     }
+  }
+
+  console.log("\nCopied modifier propagates finalized hitCount");
+  {
+    const strUp = makeTag(30, "Support.STR Up");
+    const active = makeTag(42, "Attacker.Active Damage");
+    const copyProvider = makeTag(57, "Support.Copy.Provider");
+    const copyTags: Record<number, Tag> = {
+      [strUp.id]: strUp,
+      [active.id]: active,
+      [copyProvider.id]: copyProvider,
+    };
+    const provider = makeManifestation({
+      id: 110,
+      tagId: copyProvider.id,
+      tagName: copyProvider.tagName,
+      valueScalar: 2,
+      sourceKind: "relic",
+      awakenerId: null,
+    });
+    const subject = makeManifestation({
+      id: 111,
+      tagId: active.id,
+      tagName: active.tagName,
+      valueScalar: 10,
+    });
+    const modifier = makeManifestation({
+      id: 112,
+      tagId: strUp.id,
+      tagName: strUp.tagName,
+      valueScalar: 5,
+      copyProviderGroupId: 1,
+      copyProviderGroupName: "Copied STR Up",
+      copyProviderTagIds: [copyProvider.id],
+    });
+    const manifests = [provider, subject, modifier];
+    const pool = buildLayerAProviderPool(manifests, awakenersById, copyTags);
+    const hitMap = buildHitCountByManifestationKey(manifests, pool);
+    assert(
+      hitMap.get(manifestationHitCountKey(modifier)) === 3,
+      "copied modifier hitCount = 1 + floor(2) = 3",
+    );
+    const result = applyInteractions({
+      manifestations: manifests,
+      appliedManifestations: manifests,
+      defaultInteractions: [
+        makeInteraction({
+          id: 1,
+          modifierTagId: strUp.id,
+          modifierTagName: strUp.tagName,
+          targetTagId: active.id,
+          targetTagName: active.tagName,
+          mathOperation: "add_scaled",
+          defaultFactor: 1,
+        }),
+      ],
+      tagsById: copyTags,
+      awakenersById,
+      hitCountByManifestationKey: hitMap,
+    });
+    assert(
+      (result.totalsByTagId.get(active.id) ?? 0) === 25,
+      `copied add_scaled: 10 + 5×3 = 25 (got ${result.totalsByTagId.get(active.id)})`,
+    );
+    assert(
+      (result.totalsByTagId.get(strUp.id) ?? 0) === 15,
+      `copied modifier total = 15 (got ${result.totalsByTagId.get(strUp.id)})`,
+    );
+    assert(
+      (result.totalsByTagId.get(active.id) ?? 0) !== 15,
+      "copied modifier not single-hit 10 + 5 = 15",
+    );
+  }
+
+  console.log("\nChain/timing: copied modifier uses finalized post-interaction total");
+  {
+    const providerTag = makeTag(104, "Support.Take Effect Again");
+    const poisonSource = makeTag(3, "Attacker.Poison", {
+      layer: "pre_add",
+    });
+    const poisonTrigger = makeTag(44, "Attacker.Poison Trigger", {
+      layer: "post_add",
+      isPercent: true,
+    });
+    const increaseGain = makeTag(
+      45,
+      "Support.Increase Gain.Poison Trigger",
+      { layer: "post_add", isPercent: true },
+    );
+    const poisonDamage = makeTag(
+      157,
+      "Attacker.Non-Active Damage.Poison Damage",
+    );
+    const chainTags: Record<number, Tag> = {
+      [providerTag.id]: providerTag,
+      [poisonSource.id]: poisonSource,
+      [poisonTrigger.id]: poisonTrigger,
+      [increaseGain.id]: increaseGain,
+      [poisonDamage.id]: poisonDamage,
+    };
+    const provider = makeManifestation({
+      id: 201,
+      tagId: providerTag.id,
+      tagName: providerTag.tagName,
+      valueScalar: 2,
+      sourceKind: "relic",
+      awakenerId: null,
+    });
+    const poisonSourceRow = makeManifestation({
+      id: 202,
+      tagId: poisonSource.id,
+      tagName: poisonSource.tagName,
+      valueScalar: 10,
+    });
+    const increaseGainRow = makeManifestation({
+      id: 203,
+      tagId: increaseGain.id,
+      tagName: increaseGain.tagName,
+      valueScalar: 0.25,
+    });
+    const copiedTriggerRow = makeManifestation({
+      id: 204,
+      tagId: poisonTrigger.id,
+      tagName: poisonTrigger.tagName,
+      valueScalar: 0.8,
+      copyProviderGroupId: 2,
+      copyProviderGroupName: "Xu Poison Trigger",
+      copyProviderTagIds: [providerTag.id],
+    });
+    const uncopiedTriggerRow = makeManifestation({
+      id: 205,
+      tagId: poisonTrigger.id,
+      tagName: poisonTrigger.tagName,
+      valueScalar: 2,
+    });
+    const manifests = [
+      provider,
+      poisonSourceRow,
+      increaseGainRow,
+      copiedTriggerRow,
+      uncopiedTriggerRow,
+    ];
+    const pool = buildLayerAProviderPool(manifests, awakenersById, chainTags);
+    const hitMap = buildHitCountByManifestationKey(manifests, pool);
+    assert(
+      hitMap.get(manifestationHitCountKey(copiedTriggerRow)) === 3,
+      "copied Poison Trigger hitCount = 3",
+    );
+    const result = applyInteractions({
+      manifestations: manifests,
+      appliedManifestations: manifests,
+      defaultInteractions: [
+        makeInteraction({
+          id: 1,
+          modifierTagId: increaseGain.id,
+          modifierTagName: increaseGain.tagName,
+          targetTagId: poisonTrigger.id,
+          targetTagName: poisonTrigger.tagName,
+          mathOperation: "multiply_one_plus",
+          defaultFactor: 1,
+        }),
+        makeInteraction({
+          id: 2,
+          modifierTagId: poisonSource.id,
+          modifierTagName: poisonSource.tagName,
+          targetTagId: poisonDamage.id,
+          targetTagName: poisonDamage.tagName,
+          mathOperation: "add_scaled",
+          defaultFactor: 1,
+          createsBase: true,
+          amplifiesSubject: false,
+        }),
+        makeInteraction({
+          id: 3,
+          modifierTagId: poisonTrigger.id,
+          modifierTagName: poisonTrigger.tagName,
+          targetTagId: poisonDamage.id,
+          targetTagName: poisonDamage.tagName,
+          mathOperation: "multiply_one_plus",
+          defaultFactor: 1,
+        }),
+      ],
+      tagsById: chainTags,
+      awakenersById,
+      hitCountByManifestationKey: hitMap,
+    });
+    assert(
+      (result.totalsByTagId.get(poisonTrigger.id) ?? 0) === 6.5,
+      `finalized tag 44 = 1.25×3 + 2.75 = 6.5 (got ${result.totalsByTagId.get(poisonTrigger.id)})`,
+    );
+    assert(
+      (result.totalsByTagId.get(poisonDamage.id) ?? 0) === 75,
+      `tag 157 uses finalized 6.5 → 10×(1+6.5)=75 (got ${result.totalsByTagId.get(poisonDamage.id)})`,
+    );
+    assert(
+      (result.totalsByTagId.get(poisonDamage.id) ?? 0) !== 48,
+      "not single-hit cohort 3.75 → 48",
+    );
+    assert(
+      (result.totalsByTagId.get(poisonDamage.id) ?? 0) !== 68,
+      "not naive pre-scaled 5.75 → 68",
+    );
+    const poisonOp = result.steps.find(
+      (s) =>
+        s.kind === "op" &&
+        s.tagId === poisonDamage.id &&
+        s.modifierTagName === poisonTrigger.tagName,
+    );
+    assert(
+      poisonOp != null &&
+        poisonOp.kind === "op" &&
+        poisonOp.modifierValue === 6.5,
+      `tag 157 op modifierValue = 6.5 (got ${poisonOp?.kind === "op" ? poisonOp.modifierValue : "missing"})`,
+    );
+  }
+
+  console.log("\nCopied Bleed Trigger deferred closure");
+  {
+    const providerTag = makeTag(104, "Support.Take Effect Again");
+    const activeTag = makeTag(1, "Attacker.Active Damage", {
+      layer: "pre_add",
+    });
+    const bleedTag = makeTag(4, "Attacker.Bleed", { layer: "pre_add" });
+    const bleedDamageTag = makeTag(
+      158,
+      "Attacker.Non-Active Damage.Bleed Damage",
+    );
+    const bleedTriggerTag = makeTag(156, "Attacker.Bleed Trigger", {
+      layer: "post_add",
+      isPercent: true,
+    });
+    const bleedTags: Record<number, Tag> = {
+      [providerTag.id]: providerTag,
+      [activeTag.id]: activeTag,
+      [bleedTag.id]: bleedTag,
+      [bleedDamageTag.id]: bleedDamageTag,
+      [bleedTriggerTag.id]: bleedTriggerTag,
+    };
+    const provider = makeManifestation({
+      id: 301,
+      tagId: providerTag.id,
+      tagName: providerTag.tagName,
+      valueScalar: 2,
+      sourceKind: "relic",
+      awakenerId: null,
+    });
+    const activeRow = makeManifestation({
+      id: 302,
+      tagId: activeTag.id,
+      tagName: activeTag.tagName,
+      valueScalar: 101,
+      interactionOverrides: [
+        {
+          id: 1,
+          mode: "aftereffect",
+          modifierTagId: null,
+          modifierTagName: "",
+          targetTagId: bleedTag.id,
+          targetTagName: bleedTag.tagName,
+          layer: "add",
+          mathOperation: "multiply",
+          valueScalar: 1,
+          targetType: "aoe",
+          dependencyStat: null,
+          isDisabled: false,
+        },
+      ],
+    });
+    const copiedTriggerRow = makeManifestation({
+      id: 303,
+      tagId: bleedTriggerTag.id,
+      tagName: bleedTriggerTag.tagName,
+      valueScalar: 0.3,
+      copyProviderGroupId: 3,
+      copyProviderGroupName: "Helot Bleed Trigger",
+      copyProviderTagIds: [providerTag.id],
+    });
+    const siblingTriggerRow = makeManifestation({
+      id: 304,
+      tagId: bleedTriggerTag.id,
+      tagName: bleedTriggerTag.tagName,
+      valueScalar: 0.3,
+    });
+    const manifests = [
+      provider,
+      activeRow,
+      copiedTriggerRow,
+      siblingTriggerRow,
+    ];
+    const pool = buildLayerAProviderPool(manifests, awakenersById, bleedTags);
+    const hitMap = buildHitCountByManifestationKey(manifests, pool);
+    const result = applyInteractions({
+      manifestations: manifests,
+      appliedManifestations: manifests,
+      defaultInteractions: [
+        makeInteraction({
+          id: 1,
+          modifierTagId: bleedTag.id,
+          modifierTagName: bleedTag.tagName,
+          targetTagId: bleedDamageTag.id,
+          targetTagName: bleedDamageTag.tagName,
+          mathOperation: "add_scaled",
+          defaultFactor: 1,
+          createsBase: true,
+          amplifiesSubject: false,
+        }),
+        makeInteraction({
+          id: 2,
+          modifierTagId: bleedTriggerTag.id,
+          modifierTagName: bleedTriggerTag.tagName,
+          targetTagId: bleedDamageTag.id,
+          targetTagName: bleedDamageTag.tagName,
+          mathOperation: "multiply_one_plus",
+          defaultFactor: 1,
+        }),
+      ],
+      tagsById: bleedTags,
+      awakenersById,
+      hitCountByManifestationKey: hitMap,
+    });
+    assert(
+      Math.abs((result.totalsByTagId.get(bleedTriggerTag.id) ?? 0) - 1.2) <
+        1e-9,
+      `tag 156 total = 0.9 + 0.3 = 1.2 (got ${result.totalsByTagId.get(bleedTriggerTag.id)})`,
+    );
+    assert(
+      (result.totalsByTagId.get(bleedDamageTag.id) ?? 0) === 223,
+      `Bleed Damage = ceil(101×(1+1.2)) = 223 (got ${result.totalsByTagId.get(bleedDamageTag.id)})`,
+    );
+    const deferredOp = result.steps.find(
+      (s) =>
+        s.kind === "op" &&
+        s.tagId === bleedDamageTag.id &&
+        s.subjectLabel === "Deferred amplify (closure)",
+    );
+    assert(
+      deferredOp != null &&
+        deferredOp.kind === "op" &&
+        deferredOp.modifierValue === 1.2,
+      `deferred amplify op modifierValue = 1.2 (got ${deferredOp?.kind === "op" ? deferredOp.modifierValue : "missing"})`,
+    );
   }
 
   console.log("\nAll smoke-instances-copies checks passed.");

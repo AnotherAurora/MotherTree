@@ -389,6 +389,14 @@ export const TABLE_CONFIGS: TableConfig[] = [
         foreignKey: { table: "tag", displayColumn: "tag_name" },
       },
       {
+        name: "tier",
+        label: "Tier",
+        type: "enum",
+        enumName: "relic_tier",
+        required: true,
+        inlineEditable: true,
+      },
+      {
         name: "trigger_condition",
         label: "Trigger Condition",
         type: "foreignKey",

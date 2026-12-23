@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { SKEYDB_COMMIT } from "../src/lib/assets/skeydb-base";
 
@@ -7,8 +7,27 @@ type NamedRow = { name: string };
 type CatalogRecord = {
   id: string;
   name: string;
+  lineupToken?: string;
   assets?: { icon?: string };
   route?: { slug?: string };
+};
+
+/** Trimmed SKeyDB lineup catalog bundled for public in-game team import. */
+type TrimmedLineupCatalogRecord = {
+  id: string;
+  name: string;
+  lineupToken?: string;
+};
+
+type TrimmedLineupCatalogFile = {
+  records: TrimmedLineupCatalogRecord[];
+};
+
+type TrimmedLineupCatalogs = {
+  awakeners: TrimmedLineupCatalogFile;
+  wheels: TrimmedLineupCatalogFile;
+  covenants: TrimmedLineupCatalogFile;
+  posses: TrimmedLineupCatalogFile;
 };
 
 type CatalogFile = {
@@ -55,6 +74,11 @@ type AssetsIndex = {
 const ROOT = resolve(process.cwd());
 const MAPS_DIR = join(ROOT, "src/lib/assets/maps");
 const ASSET_NAMES_DIR = join(ROOT, "sample-data/skeydb-asset-names");
+const TEAM_IMPORT_GENERATED_DIR = join(ROOT, "src/lib/team-import/generated");
+const TEAM_IMPORT_CATALOGS_PATH = join(
+  TEAM_IMPORT_GENERATED_DIR,
+  "skeydb-lineup-catalogs.json",
+);
 
 const RAW_BASE = `https://raw.githubusercontent.com/dansa/SKeyDB/${SKEYDB_COMMIT}`;
 
@@ -155,6 +179,37 @@ function writeRelicLinkMap(data: Record<string, RelicLinkEntry>) {
   const path = join(MAPS_DIR, "relic-skeydb-links.json");
   writeFileSync(path, `${JSON.stringify(data, null, 2)}\n`, "utf8");
   console.log(`Wrote ${path} (${Object.keys(data).length} entries)`);
+}
+
+function trimLineupCatalog(catalog: CatalogFile): TrimmedLineupCatalogFile {
+  const records: TrimmedLineupCatalogRecord[] = [];
+  for (const record of catalog.records) {
+    if (!record.id || !record.name) continue;
+    const trimmed: TrimmedLineupCatalogRecord = {
+      id: record.id,
+      name: record.name,
+    };
+    if (record.lineupToken) trimmed.lineupToken = record.lineupToken;
+    records.push(trimmed);
+  }
+  records.sort((left, right) => left.id.localeCompare(right.id));
+  return { records };
+}
+
+function writeLineupCatalogs(data: TrimmedLineupCatalogs) {
+  mkdirSync(TEAM_IMPORT_GENERATED_DIR, { recursive: true });
+  writeFileSync(
+    TEAM_IMPORT_CATALOGS_PATH,
+    `${JSON.stringify(data)}\n`,
+    "utf8",
+  );
+  const counts = [
+    `awakeners=${data.awakeners.records.length}`,
+    `wheels=${data.wheels.records.length}`,
+    `covenants=${data.covenants.records.length}`,
+    `posses=${data.posses.records.length}`,
+  ].join(", ");
+  console.log(`Wrote ${TEAM_IMPORT_CATALOGS_PATH} (${counts})`);
 }
 
 /** Run an async mapper over `items` with a bounded number of in-flight calls. */
@@ -258,12 +313,14 @@ async function main() {
   console.log(`SKeyDB commit: ${SKEYDB_COMMIT}`);
 
   const [
+    awakenersCatalog,
     wheelsCatalog,
     covenantsCatalog,
     possesCatalog,
     relicsCatalog,
     assetsIndex,
   ] = await Promise.all([
+    fetchJson<CatalogFile>("src/data/public-v3/catalogs/awakeners.json"),
     fetchJson<CatalogFile>("src/data/public-v3/catalogs/wheels.json"),
     fetchJson<CatalogFile>("src/data/public-v3/catalogs/covenants.json"),
     fetchJson<CatalogFile>("src/data/public-v3/catalogs/posses.json"),
@@ -293,6 +350,14 @@ async function main() {
   console.log("Building relic SKeyDB deep links…");
   const relicLinks = await buildRelicLinkMap(relicsCatalog);
   writeRelicLinkMap(relicLinks);
+
+  console.log("Building bundled SKeyDB lineup catalogs for team import…");
+  writeLineupCatalogs({
+    awakeners: trimLineupCatalog(awakenersCatalog),
+    wheels: trimLineupCatalog(wheelsCatalog),
+    covenants: trimLineupCatalog(covenantsCatalog),
+    posses: trimLineupCatalog(possesCatalog),
+  });
 }
 
 main().catch((error) => {

@@ -1,3 +1,4 @@
+import type { RelicTier } from "@/lib/assets/relic-tier-backgrounds";
 import {
   resolveRelicValueScalar,
   type RelicArgKind,
@@ -39,15 +40,22 @@ export type RelicRtmRow = {
   isPercent: boolean;
 };
 
-/** One relic family with its damage rows, resolved from the public catalog. */
+/** One tier variant owned by a relic family. */
+export type RelicTierVariant = {
+  tier: RelicTier;
+  manifestations: RelicRtmRow[];
+};
+
+/** One relic family with its tier variants, resolved from the public catalog. */
 export type RelicCatalogEntry = {
   relicId: number;
   name: string;
+  /** Family classification: `Gold` (Silver + Gold) or `Cursed`. */
   tier: string;
   requiredRealmId: number | null;
   requiredRealmId2: number | null;
   isDamage: boolean;
-  manifestations: RelicRtmRow[];
+  variants: Partial<Record<RelicTier, RelicTierVariant>>;
 };
 
 export type RelicValueInputs = {
@@ -56,6 +64,19 @@ export type RelicValueInputs = {
   /** Doubles the resolved value of `computed` relic rows; `fixed` rows are unaffected. */
   hsr: boolean;
 };
+
+export function getRelicTierVariant(
+  entry: RelicCatalogEntry,
+  tier: RelicTier,
+): RelicTierVariant | undefined {
+  return entry.variants[tier];
+}
+
+export const RELIC_TIER_DISPLAY_ORDER: readonly RelicTier[] = [
+  "Silver",
+  "Gold",
+  "Cursed",
+];
 
 /**
  * Relic rows are absolute providers: the engine marks `sourceKind: "relic"`
@@ -74,10 +95,13 @@ export type RelicValueInputs = {
  */
 export function buildRelicManifestations(
   entry: RelicCatalogEntry,
+  tier: RelicTier,
   inputs: RelicValueInputs,
 ): Manifestation[] {
+  const variant = getRelicTierVariant(entry, tier);
+  if (!variant) return [];
   const rows: Manifestation[] = [];
-  for (const row of entry.manifestations) {
+  for (const row of variant.manifestations) {
     const perTrigger = resolveRelicValueScalar({
       kind: row.kind,
       baseFormula: row.baseFormula,
@@ -123,9 +147,8 @@ export function buildRelicManifestations(
 }
 
 /**
- * Opaque key for the effect a relic applies for a given input set. Two relics
- * with the same signature resolve to identical engine manifestations, so their
- * standalone impact is identical and only one of them needs to be evaluated.
+ * Opaque key for the effect a single tier applies for a given input set. Two
+ * variants with the same signature resolve to identical engine manifestations.
  *
  * Derived from the *resolved* manifestations to stay in lockstep with the
  * engine; display/identity fields (`id`, names) and the already-satisfied
@@ -133,9 +156,10 @@ export function buildRelicManifestations(
  */
 export function relicEffectSignature(
   entry: RelicCatalogEntry,
+  tier: RelicTier,
   inputs: RelicValueInputs,
 ): string {
-  const parts = buildRelicManifestations(entry, inputs).map((m) =>
+  const parts = buildRelicManifestations(entry, tier, inputs).map((m) =>
     [
       m.tagId,
       m.triggerCondition ?? "",
@@ -149,42 +173,68 @@ export function relicEffectSignature(
   return parts.join("\u0002");
 }
 
+/**
+ * Signature of a candidate's complete change: manifestations removed (when
+ * replacing a held tier) plus manifestations added. Unrelated upgrades that add
+ * the same Gold rows are NOT grouped unless they also remove the same rows.
+ */
+export function relicCandidateChangeSignature(
+  candidate: {
+    entry: RelicCatalogEntry;
+    tier: RelicTier;
+    replacedTier: RelicTier | null;
+  },
+  inputs: RelicValueInputs,
+): string {
+  const removed =
+    candidate.replacedTier != null
+      ? relicEffectSignature(candidate.entry, candidate.replacedTier, inputs)
+      : "";
+  const added = relicEffectSignature(candidate.entry, candidate.tier, inputs);
+  return `${removed}\u0003${added}`;
+}
+
 export type RelicEffectGroups = {
-  /** member relicId → representative relicId (first in catalog order). */
-  representativeOf: Map<number, number>;
-  /** representative relicId → member relicIds (catalog order). */
-  membersByRepresentative: Map<number, number[]>;
-  /** member relicId → number of relics sharing its effect. */
-  sizeOf: Map<number, number>;
+  /** member candidateKey → representative candidateKey (first in catalog order). */
+  representativeOf: Map<string, string>;
+  /** representative candidateKey → member candidateKeys (catalog order). */
+  membersByRepresentative: Map<string, string[]>;
+  /** member candidateKey → number of candidates sharing its complete change. */
+  sizeOf: Map<string, number>;
 };
 
 /**
- * Group relics whose resolved effects are identical. The first entry in catalog
- * order becomes the representative; the engine is only run for representatives
- * and the resulting total is shared with every member.
+ * Group candidates whose complete change (removed + added manifestations) is
+ * identical. Only the first candidate becomes the representative; the engine
+ * total is shared with members of that complete change.
  */
-export function groupRelicsByEffect(
-  entries: readonly RelicCatalogEntry[],
+export function groupRelicCandidatesByEffect(
+  candidates: readonly {
+    entry: RelicCatalogEntry;
+    tier: RelicTier;
+    replacedTier: RelicTier | null;
+    candidateKey: string;
+  }[],
   inputs: RelicValueInputs,
 ): RelicEffectGroups {
-  const representativeOf = new Map<number, number>();
-  const membersByRepresentative = new Map<number, number[]>();
-  const sizeOf = new Map<number, number>();
-  const representativeBySignature = new Map<string, number>();
+  const representativeOf = new Map<string, string>();
+  const membersByRepresentative = new Map<string, string[]>();
+  const sizeOf = new Map<string, number>();
+  const representativeBySignature = new Map<string, string>();
 
-  for (const entry of entries) {
-    const signature = relicEffectSignature(entry, inputs);
-    let representativeId = representativeBySignature.get(signature);
-    if (representativeId == null) {
-      representativeId = entry.relicId;
-      representativeBySignature.set(signature, representativeId);
-      membersByRepresentative.set(representativeId, []);
+  for (const candidate of candidates) {
+    const signature = relicCandidateChangeSignature(candidate, inputs);
+    let representativeKey = representativeBySignature.get(signature);
+    if (representativeKey == null) {
+      representativeKey = candidate.candidateKey;
+      representativeBySignature.set(signature, representativeKey);
+      membersByRepresentative.set(representativeKey, []);
     }
-    membersByRepresentative.get(representativeId)!.push(entry.relicId);
-    representativeOf.set(entry.relicId, representativeId);
+    membersByRepresentative.get(representativeKey)!.push(candidate.candidateKey);
+    representativeOf.set(candidate.candidateKey, representativeKey);
   }
   for (const members of membersByRepresentative.values()) {
-    for (const memberId of members) sizeOf.set(memberId, members.length);
+    for (const memberKey of members) sizeOf.set(memberKey, members.length);
   }
 
   return { representativeOf, membersByRepresentative, sizeOf };
@@ -199,21 +249,25 @@ export function ensureRelicTags(
   entries: Iterable<RelicCatalogEntry>,
 ): void {
   for (const entry of entries) {
-    for (const row of entry.manifestations) {
-      if (tagsById[row.tagId] == null) {
-        tagsById[row.tagId] = {
-          id: row.tagId,
-          tagName: row.tagName || `Missing.Tag.${row.tagId}`,
-          layer: null,
-          isPercent: false,
-          isAdditive: true,
-        };
+    for (const tier of RELIC_TIER_DISPLAY_ORDER) {
+      const variant = entry.variants[tier];
+      if (!variant) continue;
+      for (const row of variant.manifestations) {
+        if (tagsById[row.tagId] == null) {
+          tagsById[row.tagId] = {
+            id: row.tagId,
+            tagName: row.tagName || `Missing.Tag.${row.tagId}`,
+            layer: null,
+            isPercent: false,
+            isAdditive: true,
+          };
+        }
       }
     }
   }
 }
 
-/** Group flat relic manifestation rows by relic id / catalog metadata. */
+/** Group flat tiered relic manifestation rows into complete family variants. */
 export function groupRelicManifestations(
   entries: readonly {
     relicId: number;
@@ -223,16 +277,62 @@ export function groupRelicManifestations(
     requiredRealmId2: number | null;
     isDamage: boolean;
   }[],
-  rows: readonly (RelicRtmRow & { relicId: number })[],
+  rows: readonly (RelicRtmRow & {
+    relicId: number;
+    tier: RelicTier;
+    isIgnored?: boolean;
+  })[],
 ): RelicCatalogEntry[] {
-  const byRelicId = new Map<number, RelicCatalogEntry>();
-  for (const entry of entries) {
-    byRelicId.set(entry.relicId, { ...entry, manifestations: [] });
-  }
+  const rowsByRelicId = new Map<number, Map<RelicTier, RelicRtmRow[]>>();
   for (const row of rows) {
-    const entry = byRelicId.get(row.relicId);
-    if (!entry) continue;
-    entry.manifestations.push(row);
+    const { relicId, tier, isIgnored, ...rtmRow } = row;
+    let byTier = rowsByRelicId.get(relicId);
+    if (!byTier) {
+      byTier = new Map();
+      rowsByRelicId.set(relicId, byTier);
+    }
+    let list = byTier.get(tier);
+    if (!list) {
+      list = [];
+      byTier.set(tier, list);
+    }
+    // A tier with only ignored rows still exists as a variant (it simply
+    // resolves to zero manifestations), matching the pre-tier behavior.
+    if (!isIgnored) list.push(rtmRow);
   }
-  return [...byRelicId.values()];
+
+  const result: RelicCatalogEntry[] = [];
+  for (const entry of entries) {
+    const byTier = rowsByRelicId.get(entry.relicId);
+    if (entry.tier === "Gold") {
+      if (!byTier?.has("Silver") || !byTier.has("Gold")) continue;
+      result.push({
+        ...entry,
+        variants: {
+          Silver: {
+            tier: "Silver",
+            manifestations: byTier.get("Silver") ?? [],
+          },
+          Gold: {
+            tier: "Gold",
+            manifestations: byTier.get("Gold") ?? [],
+          },
+        },
+      });
+      continue;
+    }
+    if (entry.tier === "Cursed") {
+      if (!byTier?.has("Cursed")) continue;
+      result.push({
+        ...entry,
+        variants: {
+          Cursed: {
+            tier: "Cursed",
+            manifestations: byTier.get("Cursed") ?? [],
+          },
+        },
+      });
+    }
+  }
+  return result;
 }

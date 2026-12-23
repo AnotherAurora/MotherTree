@@ -20,3 +20,22 @@ export function assertIngameCodeLength(code: string): void {
     throw new Error("Import code is too long.");
   }
 }
+
+/**
+ * Extract + length-check + validate the `@@...@@` wrapper and non-empty
+ * payload. Used before any Supabase/SKeyDB work so invalid input is cheap.
+ */
+export function normalizeIngameCode(rawValue: string): string {
+  const wrapped = extractIngameCode(rawValue);
+  if (!wrapped) {
+    throw new Error("Import code is empty.");
+  }
+  assertIngameCodeLength(wrapped);
+  if (!wrapped.startsWith("@@") || !wrapped.endsWith("@@")) {
+    throw new Error("Invalid in-game code wrapper. Expected @@...@@.");
+  }
+  if (wrapped.length <= 4) {
+    throw new Error("In-game code payload is empty.");
+  }
+  return wrapped;
+}

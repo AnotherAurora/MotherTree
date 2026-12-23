@@ -198,6 +198,8 @@ Layer A–only   = poolContrib * effectiveCopies                 // layerAContri
 ```
 `buildLayerAProviderPool` returns `tagId → Σ poolContrib` across the input manifestations. `manifestationHitCountKey(m) = "{sourceKind}:{id}"` (copy-instances.ts:86) — the composite key avoids id collisions across source tables.
 
+`hitCount` applies whenever a row acts as a **subject or as a modifier/trigger**: subject merges use `finishedOnce × hitCount`, and modifier/trigger readers use the row's post-interaction finalized contribution (already hit-scaled), not raw base `value_scalar`. Never pre-scale raw modifier base rows before interactions — that changes composition order (e.g. `45 → 44` `multiply_one_plus`). In Layer B, finalized per-owner snapshots carry these hit-scaled totals into refinement and deferred hops (§6.2–§6.7); pre-Layer-B aggregates scale via `layerAContribution` (§5).
+
 ---
 
 ## 4. Layer A gate — `evaluateManifestationApply` (manifestation-apply.ts:224)
@@ -232,20 +234,20 @@ Exact sequence (aggregate-tag-scalars.ts:202-533):
 3. **Base-stat transfers** — `buildBaseStatTransferManifestations` (tags 16 amp/aoe, 18 crit rate/self, 17 crit dmg/self, 63 realm mastery/aoe, 28 aliemus/self, 12 death resist/aoe), absolute scalars, `isBaseStatTransfer: true`.
 4. **Keyflare Harmony** — `computeKeyflareHarmonyScalar`: `perNonExalted = ceil(avg(keyflareRegen) * 2)`, `valueScalar = perNonExalted * 4`; synthetic `Support.Keyflare` (tag 37), always on.
 5. `transfers = baseTransfers + harmonySynth`. `earlyScalarOpts` has no `teamMaxHp`.
-6. **Death Resist derived** (death-resist-trigger.ts:120): sum tag 12 and tag 147 over `appliedNullTrigger + transfers`.
+6. **Early provider pool** over `appliedNullTrigger + transfers`. **Death Resist derived** (death-resist-trigger.ts:120): sum tag 12 and tag 147 over `appliedNullTrigger + transfers` using `layerAContribution` (copies counted).
    - `reduction = min(base*0.75, 3)`; `maxHpUp = reduction/30` (tag 130).
    - `inMissionFromBase = ceil((base - reduction)*100)/100` (tag 147).
    - `cause = inMissionToCauseTrigger(inMissionFromBase + directInMission)` (tag 88): while remaining ≥ 1, +1 cause then `ceil((remaining/2)*100)/100`.
-7. **Keyflare → Create.Posse** (keyflare-to-posse.ts:57): sum tag 37 and tag 155 over `appliedNullTrigger + transfers + derived`; `costPerPosse = max(1, 1000 + Σ155)`; `posseCreated = min(2, floor(Σ37 / costPerPosse))`; synthetic tag 52.
+7. **Keyflare → Create.Posse** (keyflare-to-posse.ts:57): sum tag 37 and tag 155 over `appliedNullTrigger + transfers + derived` using the same early provider pool + `layerAContribution`; `costPerPosse = max(1, 1000 + Σ155)`; `posseCreated = min(2, floor(Σ37 / costPerPosse))`; synthetic tag 52.
 8. `allTransfers = transfers + derived + keyflarePosseSynth`.
 9. **Cause → When counts** — `sumCauseTotals` over `appliedNullTrigger + allTransfers` (uses provider pool + `layerAContribution`), then `buildTriggerCounts` maps `Cause`→`When` (`88→89`, `126→128`, `142→143`, `52→129`) with `floor(sum)` and applies presence triggers (`PRESENCE_TRIGGER_TAG_IDS`; same-id When = `floor(total)`). Then Lemurian synergy merge.
 10. **Triggered Layer A** (`appliedTriggered`) — rows with non-null `triggerCondition` that pass the gate at `count > 0`, scaled by `triggerApplyMultiplier`.
-11. `appliedBeforeTentacle = appliedNullTrigger + allTransfers + appliedTriggered`.
-12. **Team Max HP** (team-max-hp.ts:81): `maxHpUpTotal` = sum tag 130 over `appliedBeforeTentacle`; `additionalMaxHp` = sum tag 185 (`Special.Additional Team Max HP`) over `appliedBeforeTentacle`, dependency-scaled (e.g. `dependency_stat=con` → `ceil(con × value_scalar)`); `averageLevel = ceil(Σlevels/4)`; `effectiveHpLevel = accountLevel if account > avg else ceil((account+avg)/2)`; `baseline = ceil(Σcon * HpMultiplier[effectiveHpLevel])`; `bonus = ceil(baseline * maxHpUpTotal)`; `final = baseline + bonus + additionalMaxHp` (the additional is exempt from the Max HP Up multiplier). Path Carver defaults: account 60, awakener level 60.
+11. `appliedBeforeTentacle = appliedNullTrigger + allTransfers + appliedTriggered`. Build `postTriggerProviderPool` over `appliedBeforeTentacle` (trigger-gated copy providers are visible only after the trigger stage).
+12. **Team Max HP** (team-max-hp.ts:81): `maxHpUpTotal` = sum tag 130 over `appliedBeforeTentacle` via `layerAContribution`; `additionalMaxHp` = sum tag 185 (`Special.Additional Team Max HP`) over `appliedBeforeTentacle`, dependency-scaled (e.g. `dependency_stat=con` → `ceil(con × value_scalar)`), also copy-scaled; `averageLevel = ceil(Σlevels/4)`; `effectiveHpLevel = accountLevel if account > avg else ceil((account+avg)/2)`; `baseline = ceil(Σcon * HpMultiplier[effectiveHpLevel])`; `bonus = ceil(baseline * maxHpUpTotal)`; `final = baseline + bonus + additionalMaxHp` (the additional is exempt from the Max HP Up multiplier). Path Carver defaults: account 60, awakener level 60.
 13. **Base Tentacle Damage** (base-tentacle-damage.ts:132): only when effective realm includes Aequor (id 4) or Benthos Aequor (id 5), Benthos preferred.
     - Normal Aequor: `avgAtk = Σ ceil(atk*(1+atkPer/100)) / 4`; `rawAtk = ceil(avgAtk * Ocean[level] * 0.2)`; `hpTerm = ceil(finalMaxHp*0.01) * chaosStacks`; `base = rawAtk + hpTerm`.
     - Benthos: `base = ceil(finalMaxHp*(0.05 + 0.01*chaosStacks))`.
-    - `amp = ceilDamageAmpToWholePercent(Σ tag 16 over appliedNullTrigger + baseTransfers)`; `valueScalar = ceil(base*(1+amp))`.
+    - `amp = ceilDamageAmpToWholePercent(Σ tag 16 over appliedNullTrigger + baseTransfers via a pool over that subset)`; `valueScalar = ceil(base*(1+amp))`. Snapshots/tentacle synth must not enter this amp pool.
     - Synthetic `Support.Tentacle Damage Up` (tag 29), `sourceKind: "realm"`, `targetType: null`. While active, RTM ids 5 and 30 are suppressed.
 14. `fullScalarOpts` now includes `teamMaxHp`. `providerPool` over `applied`; `buildHitCountByManifestationKey`.
 15. **`reviewTeamData`** = awakeners = `totalAwakeners`; manifestations = team rows excluding `isBaseStatTransfer` and suppressed RTM, plus `allTransfers + tentacleSynth`.
@@ -270,7 +272,7 @@ Exact sequence (aggregate-tag-scalars.ts:202-533):
 - Remove deferred create ids from the live create lists and both deferred amplify id sets from `amplifyRowsLive`.
 
 ### 6.1 Phase 1 — unrestricted creates
-`unrestrictedCreatesLive` (restriction null) run via `runInteractionsForLeafContext` (leafContext null, no unique_scaling invents). They write into `*team*`. For each exact create target tag:
+`unrestrictedCreatesLive` (restriction null) run via `runInteractionsForLeafContext` (leafContext null, no unique_scaling invents). They write into `*team*`. Copied rows used as create modifiers in Phase 1 are scaled directly on the Phase 1 base as `effectiveScalar × hitCount` (no inbound amp interactions in Phase 1; no global pre-scaling). For each exact create target tag:
 - build one `buildCreatedBaseManifestation` synthetic into `createdSynthetics`;
 - Attacker/Defender created bases become Phase 2 subjects (not merged yet);
 - Support (and other non-Attacker/Defender) created bases merge immediately into `mergedOwnerValues` (immune subjects).
@@ -293,6 +295,12 @@ For each subject (`hitCount` from the map, default 1):
   - Merge own tag as `finishedOnce * hitCount`.
   - Record `target_type=self` Birth Ritual (tag 54) and Active Damage to Bleed (tag 181) amounts per owner for the later hops.
 
+**Copied-modifier refinement pass** (`buildRefinementPlan`):
+- Detect copied rows (`hitCount !== 1`) that act as modifiers/triggers via a default interaction `modifierTagId` or a local `unique_scaling` modifier tag/prefix; propagate transitively through interactions whose target is itself a modifier. If none, the first-pass result is returned unchanged (fast path for teams without copied modifiers).
+- Otherwise, after baseline subject records are computed, build per-owner finalized snapshots from `mergedOwnerValues` (preserving owner key, `sourceKind`, `self`/`aoe` `targetType`; negative synthetic ids) and mark them **locked**.
+- For each affected non-immune subject, recompute `finishedOnce` with a cohort where non-subject tags are locked finalized snapshots + the subject row. Interactions targeting a locked snapshot are skipped (e.g. `45 → 44` is not re-applied inside subject 157's path); the subject's own tag keys stay unlocked so interactions targeting the subject still run, with unchanged main pass order/layers/bands and `unique_scaling` invents. Merge `newFinishedOnce × hitCount` and repeat until owner totals converge, capped at `INTERACTION_MAX_PASSES`.
+- Locked snapshots already contain inbound interactions and copies (e.g. tag 44 = 6.5 = `1.25×3 + 2.75`), so downstream subjects read the finalized modifier value (`157` uses 6.5, `45 → 44` before `44 → 157` order preserved). Only the converged pass emits op/hitCount/aftereffect debug steps. `totalsOnly` stays equivalent.
+
 **Aftereffect emit** (`emitAftereffects`, apply-interactions.ts:2736):
 ```
 writeOwner = ownerKeyFor(subject)
@@ -306,11 +314,11 @@ for row in aftereffectRowsFor(subject) sorted by layer then id:
 Invent an `isCreatedBase` synthetic on the write owner only if that owner (and Layer A) lacks the tag.
 
 ### 6.3 4a — Deferred stack amplify
-Per-owner snapshots of `closure0` tags from `mergedOwnerValues` (preserving `awakenerId` for `target_type=self`), then run `deferredStackAmplifies` once on `applied` (excluding closure0 tags) + snapshots. **Replace** the owner totals (not re-merge).
+Per-owner snapshots of `closure0` tags from `mergedOwnerValues` (preserving `awakenerId` for `target_type=self`), then run `deferredStackAmplifies` once on finalized per-owner snapshots (excluding closure0 tags, locked) + closure0 stack snapshots. **Replace** the owner totals (not re-merge).
 
 ### 6.4 4b/4c — Deferred create + thin amplify
-- **4b create:** for each `deferredCreates` modifier tag, snapshot the combined per-owner value (`combineTagAcrossOwners`) as a created base; run the create edges to write `*team*`; collect `deferredSynthetics` for exact targets.
-- **4c amplify:** if `deferredCreateAmplifies` exists, run a thin amplify against `deferredSynthetics` only (leafContext null), then merge back per owner. If no deferred amplify, merge each synthetic's raw scalar.
+- **4b create:** for each `deferredCreates` modifier tag, snapshot the combined per-owner value (`combineTagAcrossOwners`, already hit-scaled) as a created base; run the create edges to write `*team*`; collect `deferredSynthetics` for exact targets.
+- **4c amplify:** if `deferredCreateAmplifies` exists, run a thin amplify against locked finalized per-owner snapshots (excluding closure0 tags) + `deferredSynthetics` (leafContext null), then merge back per owner. Modifier/trigger reads therefore use finalized hit-scaled totals (e.g. Helot Bleed Trigger 1.2). If no deferred amplify, merge each synthetic's raw scalar.
 
 ### 6.5 4f — Special.All Tentacle Attack (all-tentacle-attack.ts:255)
 Runs **before** the TDU pool hop. `generatePool` = team non-self effective scalars of tags 57 (`Generate Temporary Tentacle`) + 58 (`Generate Permanent Tentacle`). For each applied tag 180 (`Special.All Tentacle Attack`) row: `added = generatePool * effectiveScalar`, merged as `Attacker.Tentacle` on the holder's owner; synthetic inherits the ATM `target_type`/`sourceType`.
@@ -319,7 +327,8 @@ Runs **before** the TDU pool hop. `generatePool` = team non-self effective scala
 Runs when there are Tentacle units or Hit channels.
 - `tentacleUnits` = per-owner `Attacker.Tentacle` (tag 5) from `mergedOwnerValues` (excluding `*team*`).
 - `hitSynthetics` = `buildHitTentacleSynthetics` (hit-tentacle-attack.ts:597): one channel per (Active Damage owner × Hit channel). Realm Hit rows are summed per owner; each non-realm `Special.Hit = Tentacle Attack` (tag 151) row is its own channel; `hits` = Σ Layer A hitCounts of the owner's Active Damage family.
-- `tentacleCritDamage` / `tentacleCritRate` computed from total-base awakeners + exact tags 17/18 (tentacle-crit.ts): `total = ceil%(Σbase/2) + Σaoe + ceil%(ΣnonAoe/4)`; skips `isBaseStatTransfer` and any row with `buffTargetTypeRestriction != null`. Rate is display-only.
+- `tentacleCritDamage` / `tentacleCritRate` computed from total-base awakeners + exact tags 17/18 (tentacle-crit.ts): `total = ceil%(Σbase/2) + Σaoe + ceil%(ΣnonAoe/4)`; skips `isBaseStatTransfer` and any row with `buffTargetTypeRestriction != null`. Support rows use the subject-loop post-interaction `finishedOnce × hitCount` from `hitCountedScalarByManifestationKey` (fallback raw effective scalar), so copied Support.Crit rows scale by `hitCount`. Rate is display-only.
+- Tentacle amplify / poison-fixed thin runs receive locked finalized per-owner snapshots (`finalizedModifierSnapshots`, excluding Tentacle) so modifier reads are finalized and snapshots are not mutated again.
 - TDU family pool per owner (`combineTduFamilyPoolBreakdown`): exact tags 122 (Unique TDU) + 29 (TDU) + 75 (TDU.Fixed); self modifiers count only for their owner, non-self/realm/*team* count for everyone.
 - Poison: `Attacker.Poison.Fixed` (tag 71) product = owner attacks × combined `Special.Tentacle Hit = Poison` (tag 165) factor.
 - Emit products:
@@ -331,7 +340,7 @@ Runs when there are Tentacle units or Hit channels.
 Uses the finalized owner totals and the recorded `target_type=self` tag-181 amounts:
 - Team scope = merged tag-181 total − recorded self total; pool = all owners' `Attacker.Active Damage` family (**no** Tentacle); `conversion = ceil(pool * rate)`.
 - Self scope per owner = that owner's tag-181 self total × that owner's own Active Damage pool.
-- Writes `Attacker.Non-Active Damage.Bleed Damage` (tag 158) synthetics (team → `posse` owner, self → `awakener:N`), then a thin amplify for `adToBleedAmplifies` (e.g. tag 156 `Bleed Trigger`) once. Additive merge.
+- Writes `Attacker.Non-Active Damage.Bleed Damage` (tag 158) synthetics (team → `posse` owner, self → `awakener:N`), then a thin amplify for `adToBleedAmplifies` (e.g. tag 156 `Bleed Trigger`) once using locked finalized per-owner snapshots (excluding Bleed Damage itself) + converted synthetics. Additive merge.
 
 ### 6.8 4e — Special.Birth Ritual → Sacrifice (birth-ritual-sacrifice.ts:169)
 Uses the recorded `target_type=self` tag-54 amounts:
@@ -446,7 +455,7 @@ Presence triggers (`PRESENCE_TRIGGER_TAG_IDS`, trigger-condition.ts): when a lis
 
 ## 10. Editor gotchas
 
-- **Single-hit vs folded:** Layer B subjects always finish on a single-hit base; `hitCount` is applied only at merge. Never bake `hitCount` into `valueScalar` before Layer B.
+- **Single-hit vs folded:** Layer B subjects always finish on a single-hit base; `hitCount` is applied only at merge. Never bake `hitCount` into `valueScalar` before Layer B. When a row acts as a modifier/trigger, downstream reads use its finalized post-interaction `finishedOnce × hitCount` (refinement locked snapshots / deferred-hop finalized snapshots), not raw base pre-scaling. Locked snapshots skip interactions targeting them (preserve ordering, e.g. `45 → 44` before `44 → 157`; `45` is not re-applied to the locked 44 snapshot).
 - **Aftereffect timing:** use `op(finishedOnce, factor)`, then `× hitCount` at merge. Do not `op(finishedOnce * hitCount, factor)`.
 - **Aftereffect owner:** always `ownerKeyFor(source subject)`. Never invent a second `*team*` bucket for aftereffects (the `*team*` exception is only the Phase 1 / deferred create hop).
 - **Layer timing:** the **modifier tag's** `layer` drives pass order, except a local unique_scaling `layer`, which wins for its target path.

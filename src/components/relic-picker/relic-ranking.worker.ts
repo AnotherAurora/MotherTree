@@ -1,11 +1,16 @@
 import {
-  computeEligibleRelicEntries,
+  candidateRefOf,
+  computeEligibleRelicCandidates,
   computeRelicCandidateTotals,
   createRelicRankingContext,
   type RelicCandidateTotalRow,
   type RelicRankingContext,
   type RelicTotalCache,
 } from "@/lib/path-carver/relic-candidates";
+import type {
+  RelicCandidateRef,
+  RelicHolding,
+} from "@/lib/path-carver/relic-holdings";
 import type { RelicCatalogEntry } from "@/lib/path-carver/relic-manifestations";
 import type { TeamData } from "@/lib/team-data/types";
 
@@ -27,8 +32,8 @@ export type RelicRankingWorkerRequest =
       /** Sweep generation; responses from superseded sweeps are ignored. */
       generation: number;
       requestId: number;
-      selectedRelicIds: number[];
-      candidateRelicIds: number[];
+      holdings: RelicHolding[];
+      candidates: RelicCandidateRef[];
       inputs: RelicRankingInputs;
       includeBaseline: boolean;
     };
@@ -40,7 +45,7 @@ export type RelicRankingWorkerResponse =
       requestId: number;
       /** Present only when `includeBaseline` was requested. */
       baselineTotal: number | null;
-      eligibleIds: number[];
+      eligibleCandidates: RelicCandidateRef[];
       rows: RelicCandidateTotalRow[];
     }
   | {
@@ -77,19 +82,19 @@ scope.onmessage = (event) => {
 
   try {
     if (context == null) throw new Error("Ranking worker not initialized");
-    const eligible = computeEligibleRelicEntries(
+    const eligible = computeEligibleRelicCandidates(
       context.applyContext,
       relicCatalog,
-      message.selectedRelicIds,
+      message.holdings,
     );
-    const eligibleIds = eligible.map((entry) => entry.relicId);
+    const eligibleCandidates = eligible.map(candidateRefOf);
     const result = computeRelicCandidateTotals({
       teamData: context.teamData,
       applyContext: context.applyContext,
       relicCatalog,
-      eligibleRelicIds: eligibleIds,
-      selectedRelicIds: message.selectedRelicIds,
-      candidateRelicIds: message.candidateRelicIds,
+      eligibleCandidates,
+      holdings: message.holdings,
+      candidates: message.candidates,
       inputs: message.inputs,
       totalCache,
       includeBaseline: message.includeBaseline,
@@ -99,7 +104,7 @@ scope.onmessage = (event) => {
       generation: message.generation,
       requestId: message.requestId,
       baselineTotal: result.baselineTotal,
-      eligibleIds: result.eligible.map((entry) => entry.relicId),
+      eligibleCandidates: result.eligible,
       rows: result.rows,
     });
   } catch (error) {

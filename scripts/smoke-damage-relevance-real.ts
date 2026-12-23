@@ -135,7 +135,7 @@ async function main(): Promise<void> {
     teamData,
     damageDealerAwakenerIds,
     relicCatalog,
-    selectedRelicIds: [],
+    holdings: [],
     inputs,
   });
 
@@ -147,11 +147,11 @@ async function main(): Promise<void> {
 
   let checked = 0;
   for (const row of ranking.ranked) {
-    const rows = buildRelicManifestations(row.entry, inputs);
+    const rows = buildRelicManifestations(row.entry, row.tier, inputs);
     const expected = fullTotal(teamData, damageDealerAwakenerIds, rows);
     assert(
       row.total === expected,
-      `relic ${row.entry.name}: ranking ${row.total} === unfiltered ${expected}`,
+      `relic ${row.entry.name} [${row.tier}]: ranking ${row.total} === unfiltered ${expected}`,
     );
     checked += 1;
   }
@@ -160,8 +160,49 @@ async function main(): Promise<void> {
     ranking.eligible.length <= eligible.length,
     `eligible ${ranking.eligible.length} <= unfiltered ${eligible.length}`,
   );
+
+  // Upgrade parity: with a Silver family held, its Gold candidate total equals
+  // a team built directly with Gold and without Silver.
+  const goldRow = ranking.ranked.find(
+    (row) =>
+      row.tier === "Silver" &&
+      row.replacedTier === null &&
+      row.entry.tier === "Gold",
+  );
+  let upgradeChecked = 0;
+  if (goldRow != null) {
+    const silverHoldings = [
+      { relicId: goldRow.entry.relicId, tier: "Silver" as const },
+    ];
+    const upgraded = computeRelicRanking({
+      teamData,
+      damageDealerAwakenerIds,
+      relicCatalog,
+      holdings: silverHoldings,
+      inputs,
+    });
+    const upgradeRow = upgraded.ranked.find(
+      (row) =>
+        row.entry.relicId === goldRow.entry.relicId &&
+        row.tier === "Gold" &&
+        row.replacedTier === "Silver",
+    );
+    assert(upgradeRow != null, "held Silver family offers Gold upgrade");
+    const goldRows = buildRelicManifestations(
+      goldRow.entry,
+      "Gold",
+      inputs,
+    );
+    const expectedUpgrade = fullTotal(teamData, damageDealerAwakenerIds, goldRows);
+    assert(
+      upgradeRow?.total === expectedUpgrade,
+      `upgrade ${goldRow.entry.name}: ranking ${upgradeRow?.total} === unfiltered Gold-only ${expectedUpgrade}`,
+    );
+    upgradeChecked = 1;
+  }
+
   console.log(
-    `Real-data parity OK: baseline=${ranking.baselineTotal}, relics=${checked}/${eligible.length}, realm-eligible=${ranking.eligible.length}`,
+    `Real-data parity OK: baseline=${ranking.baselineTotal}, relics=${checked}/${eligible.length}, realm-eligible=${ranking.eligible.length}, upgrades=${upgradeChecked}`,
   );
 }
 

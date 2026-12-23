@@ -14,7 +14,7 @@ Public (`(public)` route group, anon-readable) tool at `src/app/(public)/relic-p
 
 1. Build a team exactly like Path Carver's Build step (4 slots, wheels, covenants, covenant sub-stat sets, posse, damage-dealer anchors) **without** Load / Next / Save. In-game team **Import** is kept.
 2. Run the full Path Carver calculation (see `.reference/simulator_calculation_pipeline_reference.md` §1; not a shortcut) and show **Total Damage**.
-3. Rank every eligible damage relic by **percent increase** to Total Damage. Add a relic → total updates, relic leaves the list, repeat with no limit.
+3. Rank every eligible next state by **percent increase** to Total Damage. Gold families are offered Silver first, then Gold (replacing Silver; the percent is marginal over the current holdings), then leave the list; Cursed families add once and leave. Holdings are one `(relicId, tier)` per family.
 
 Inputs:
 
@@ -23,7 +23,7 @@ Inputs:
 
 Eligibility: `relic.is_damage = true` AND (`relic.required_realm` is null OR the realm is present in the team's resolved realms after replacement). Selecting is unlimited and non-repeating.
 
-Unsupported awakeners: an awakener with no `awakener_tag_manifestation` rows where `verified = true`. The page fetches the ATM table (anon; `verified` is in the public allowlist) and flags those awakeners as `muted` + a **Not supported** pill in the slot dropdown (still selectable), shows a **Not supported** badge on their card, and renders an amber warning banner when the team contains one. Detection is informational only: `buildSupportedAwakenerIds` feeds `buildPublicAwakenerOptions`; a failed/truncated ATM read passes `null` (nothing greyed); and `buildPublicTeamData` also filters ATMs to `verified = true` for parity with the admin loader.
+Unsupported awakeners: an awakener with no `awakener_tag_manifestation` rows where `verified = true`. The page fetches a lightweight projection of the ATM table (`awakener_id, verified`, filtered to `verified = true` via the allowlisted public-read query helper) and flags those awakeners as `muted` + a **Not supported** pill in the slot dropdown (still selectable), shows a **Not supported** badge on their card, and renders an amber warning banner when the team contains one. Detection is informational only: `buildSupportedAwakenerIds` feeds `buildPublicAwakenerOptions`; a failed/truncated ATM read passes `null` (nothing greyed); and `buildPublicTeamData` also filters ATMs to `verified = true` for parity with the admin loader.
 
 ---
 
@@ -34,16 +34,19 @@ Unsupported awakeners: an awakener with no `awakener_tag_manifestation` rows whe
 | Page (server, loads options) | `src/app/(public)/relic-picker/page.tsx` |
 | Client tool | `src/components/relic-picker/relic-picker.tsx` |
 | Public server actions | `src/lib/actions/public-relic-picker.ts` |
+| Selection-scoped/catalog/name-map public loaders | `src/lib/public/relic-picker-loader.ts` |
 | Allowlisted → `TeamData` builder + option builders + relic catalog | `src/lib/public/relic-picker-data.ts` |
 | Relic computed-arg formula + account curve | `src/lib/path-carver/relic-research-curve.ts` |
 | Relic `Manifestation` injector + effect signature/grouping | `src/lib/path-carver/relic-manifestations.ts` |
-| Baseline + per-relic ranking (+ cache + effect-group dedupe) | `src/lib/path-carver/relic-candidates.ts` |
+| Pure tier holdings/transitions + tier-aware keys | `src/lib/path-carver/relic-holdings.ts` |
+| Negligible `(relicId, tier)` tracking helpers | `src/lib/path-carver/relic-negligible.ts` |
+| Baseline + per-candidate ranking (+ cache + complete-change grouping) | `src/lib/path-carver/relic-candidates.ts` |
 | Ranking Web Worker + client hook | `src/components/relic-picker/relic-ranking.worker.ts`, `src/components/relic-picker/use-relic-ranking.ts` |
 | Relic tooltip rows (resolved value + tag name) | `src/lib/path-carver/relic-tooltip.ts` |
 | Relic → SKeyDB deep link | `src/lib/assets/skeydb-relic-link.ts` + generated `src/lib/assets/maps/relic-skeydb-links.json` (by `scripts/generate-skeydb-asset-maps.ts`) |
 | Damage-relevance closure (gated) | `src/lib/path-carver/damage-relevance.ts` |
 | `tag.is_damage_relevant` generator | `scripts/sync-tag-damage-relevance.ts` (`npm run sync:damage-relevance`) |
-| Smoke checks | `scripts/smoke-relic-formula.ts`, `scripts/smoke-damage-relevance.ts`, `scripts/smoke-damage-relevance-real.ts`, `scripts/smoke-relic-ranking-shards.ts` |
+| Smoke checks | `scripts/smoke-relic-formula.ts`, `scripts/smoke-damage-relevance.ts`, `scripts/smoke-damage-relevance-real.ts`, `scripts/smoke-relic-ranking-shards.ts`, `scripts/smoke-relic-picker-data.ts` |
 
 ---
 
@@ -51,10 +54,12 @@ Unsupported awakeners: an awakener with no `awakener_tag_manifestation` rows whe
 
 A truly public page cannot use `loadTeamData` / `getSimulatorGearOptions` (admin-gated, `createAdminClient`). Instead:
 
-- `loadPublicCatalog()` in `src/lib/actions/public-relic-picker.ts` fetches the allowlisted tables with `fetchAllPublicTable` (anon + RLS, in-process 5-min cache) and assembles a `PublicTeamCatalog`.
+- `loadPublicRelicPickerTeamData(selection)` validates the selection (max 4 slots, positive integer ids) before any read, then `loadPublicTeamCatalogForSelection` in `src/lib/public/relic-picker-loader.ts` uses selection-scoped reads via `fetchPublicTableQuery` (anon + RLS; projection/filters/pagination) plus the cached shared small tables (realm/RTM/tag/default interactions/copy groups/local interactions) to assemble only the needed `PublicTeamCatalog` subset. It returns `{ teamData }` (no relics, no relic catalog).
+- `loadPublicRelicCatalog()` is a separate action that reads only `relic`, `relic_tag_manifestation`, and referenced `tag` rows live from Supabase (fresh per page mount) and returns `RelicCatalogEntry[]`. Team edits do not resend the catalog; the client retries on catalog load error.
+- `importTeamCodePublic(code)` validates code wrappers/length before any read, loads live id→name maps for only `awakener`/`wheel`/`covenant`/`posse`, and decodes with the bundled trimmed SKeyDB lineup catalogs generated at `SKEYDB_COMMIT` (`src/lib/team-import/generated/skeydb-lineup-catalogs.json`; no request-time GitHub fetch).
 - `buildPublicTeamData(selection, catalog)` maps those rows to the engine's `TeamData` (mirrors `src/lib/team-data/load-team-data.ts`, and `src/lib/public/solo-awakener-totals.ts` for the mapping style). Base team data never contains relics. `TeamData`/`Manifestation` field semantics are in `.reference/simulator_calculation_pipeline_reference.md` §2.
 - `buildPublicAwakenerOptions` / `buildPublicGearOptions` produce the exact shapes `BuildStep`/`AwakenerSlotRow` expect.
-- The action returns `{ teamData, relicCatalog }`; the client injects relics and runs the math locally (no per-pick server calls, no rate-limit pressure).
+- The client injects relics and runs the math locally (no per-pick server calls, no rate-limit pressure).
 
 Security: only tables/columns in `src/lib/public-read/allowlist.ts` are read. `covenant_stat_set` was added there (and granted to anon via a migration) because covenant sub-stat sets contribute base stats. Do not read arbitrary columns; expand the allowlist + RLS deliberately.
 
@@ -110,10 +115,10 @@ If you change the formula, update `relic-research-curve.ts` and the expected tab
 
 `computeRelicRanking` (in `relic-candidates.ts`):
 
-- Baseline = engine total for `teamData` + currently selected relics.
-- Each remaining eligible relic is evaluated as `baseline + that relic`.
-- `percentIncrease = (withRelic - baseline) / baseline * 100` (`null` when baseline is 0).
-- Relics with identical **resolved** effects are grouped (`relicEffectSignature` / `groupRelicsByEffect` in `relic-manifestations.ts`): only the first catalog member (the representative) is evaluated and its total is shared with every member. Each ranked row carries `groupSize` and `representativeId`. The panel groups by `representativeId`: multi-member groups render as one bordered container with a single shared `%` header above a wrapping row of icon-only buttons (no per-relic value, no count badge); single relics keep their own card.
+- Baseline = engine total for `teamData` + current tier-aware holdings (each held relic at its held tier only).
+- Each eligible candidate is evaluated as the team with its state advanced: unowned Gold → Silver added; held Silver → Gold replacing Silver (never both); Cursed → added. `percentIncrease` is always relative to the current baseline, so upgrades are true marginal effects over Silver.
+- `relic_tag_manifestation.tier` (`Silver`/`Gold`/`Cursed`) owns each variant's rows. Gold families require both Silver and Gold variants; Cursed requires only Cursed.
+- Candidates with identical complete changes (same removed + added resolved manifestations) are grouped (`relicCandidateChangeSignature` / `groupRelicCandidatesByEffect` in `relic-manifestations.ts`): only the representative is evaluated and its total is shared. Each ranked row carries `candidateKey`, `tier`, `replacedTier`, `groupSize`, and `representativeKey`. Upgrades adding the same Gold effect but replacing different Silver effects are never grouped.
 - Sorted by percent desc.
 
 ### 6.1 Why the sweep is expensive
@@ -134,7 +139,9 @@ The engine is **not** cheap per relic: `computeReviewTagTotals` walks the full i
 
 ### 6.3 Manual "Calculate" mode
 
-The Relic Impact panel header has an **Auto-update** toggle (default on, persisted in `mt.relic-picker.inputs`). With it off, `useRelicRanking` ignores context changes and only sweeps when `recalculate()` is called; the component shows a **Calculate** button (only in manual mode) and keeps the last Total Damage / Relic Impact visible with a stale note until pressed. The hook tracks `inFlight` explicitly (instead of inferring "computing" from a context mismatch) so manual idle does not spin forever, and exposes `stale` so the UI can mark old results.
+The Relic Impact panel header has an **Auto-update** toggle (default on, persisted in `mt.relic-picker.inputs`). With it off, `useRelicRanking` ignores context changes for sweeps and only sweeps when `recalculate()` is called; the component shows a **Calculate** button (only in manual mode) and keeps the last Total Damage visible with a stale note until pressed. The hook tracks `inFlight` explicitly (instead of inferring "computing" from a context mismatch) so manual idle does not spin forever, and exposes `stale` so the UI can mark old results.
+
+In manual mode the **selectable candidate list** still updates immediately from the current team/holdings via `computeRelicCandidateStructure` (`createRelicRankingContext` + `computeEligibleRelicCandidates` + effect grouping, no engine sweep). This keeps tier transitions usable (Silver → Gold appears, deselecting brings the removed option back) and also shows the list before the first Calculate. While the result is stale (or before any sweep), every percentage is blanked (`null` → `—`), the baseline Total Damage stays at the last calculated value, and the sweep only runs on Calculate. `upToDate` is exposed so Calculate stays enabled until the current context has a settled result.
 
 ### 6.4 Damage-relevance prefilter (gated OFF)
 
@@ -148,8 +155,8 @@ The Relic Impact panel header has an **Auto-update** toggle (default on, persist
 
 The Relic Impact panel is paired with a **Negligible** panel holding a `Ignore ≤ N%` number input (0–100, default 1, persisted as `negligiblePercent` in `mt.relic-picker.inputs`). It is a session-only sweep filter, not a catalog property (contrast `relic_tag_manifestation.is_ignored`, §4/§7).
 
-- After each finished sweep the hook records every evaluated relic's Total Damage % (`knownPercentRef`). Any eligible relic whose known percent is `<= negligiblePercent` is moved to the Negligible panel, rendered icon-only (still clickable to add, still right-click SKeyDB), and excluded from subsequent sweeps: `startSweep` neither seeds them from the mirror cache nor sends them to the workers, and `progress.total` excludes them.
-- `null` percents (no damage dealer / zero baseline) are never classified.
+- After each finished sweep the hook records every evaluated `(relicId, tier)` candidate's Total Damage % (`knownPercentRef`). Any eligible candidate whose known percent is `<= negligiblePercent` is moved to the Negligible panel, rendered icon-only (still clickable to add, still right-click SKeyDB), and excluded from subsequent sweeps: `startSweep` neither seeds them from the mirror cache nor sends them to the workers, and `progress.total` excludes them.
+- Advancing/stepping down a relic clears its obsolete tier classification so the new next state is evaluated normally (a negligible Silver never hides its Gold upgrade). `null` percents (no damage dealer / zero baseline) are never classified.
 - The set is **part of the sweep** but not part of `relicValueInputsKey`/`outputsKey` or the worker `inputs`: it lives in `RequestContext.negligiblePercent` for `contextMatches`/`stale` and in the sweep-trigger deps (so changing the input re-sweeps; lowering it returns relics to the main list, seeded from the mirror cache when still present). It is applied before sharding, so the worker protocol and `smoke:relic-ranking-shards` parity are unchanged.
 - `useRelicRanking` clears `knownPercentRef` + `negligible` only when `teamCompositionKey` (the awakener lineup, `slots.map(s => s.awakenerId)`) changes. Wheel/covenant/posse/enlightenment/DD/account-level/HSR changes keep the set — gear changes therefore still skip previously-negligible relics.
 - First sweep after a lineup change (or Import) is full. Manual mode applies threshold changes on the next Calculate (they mark results stale via `RequestContext`).
@@ -158,12 +165,12 @@ The Relic Impact panel is paired with a **Negligible** panel holding a `Ignore �
 
 ## 7. Extending
 
-- Add a relic: no code change needed; `is_damage` + `required_realm` drive eligibility. Ensure its `relic_tag_manifestation` rows resolve via the formula: `value_scalar` is the **per-trigger** multiplier and `instance_count` is the row's max trigger count (default 1).
+- Add a relic: no code change needed; `is_damage` + `required_realm` drive eligibility. Ensure its `relic_tag_manifestation` rows resolve via the formula: `value_scalar` is the **per-trigger** multiplier and `instance_count` is the row's max trigger count (default 1). Rows carry `tier` (`Silver`/`Gold`/`Cursed`); Gold families need both Silver and Gold rows/confirmed values, Cursed families need only Cursed.
 - New `base_formula`: extend `RelicBaseFormula` and `resolveRelicValueScalar`, then add a smoke case.
 - Ignore a negligible row: set `relic_tag_manifestation.is_ignored = true` (admin inline edit). It is dropped in `buildPublicRelicCatalog` (engine + tooltip). Relics made fully ignored stay listed at `+0.00%` and group with any other zero-effect relic.
 - Show a per-channel breakdown: `computeTotalDamage` already returns `byChannel`; the page currently shows only the total.
-- Relic card tooltip + SKeyDB link: `relicCardMeta` in `relic-picker.tsx` precomputes each card's multi-line `<resolved value> <formatSearchTagLabel(tag_name)>` text (multi-trigger rows render `<per-trigger> × <instance_count> = <total>`) and a right-click deep link (`resolveSkeydbRelicUrl`). Percent rows (`tag.is_percent` or `dependency_stat = enemy_max_hp`) render `value×100%` via `formatTooltipValue`, mirroring `formatValueDisplay` on the Search page. It uses the engine's own `resolveRelicValueScalar` (per trigger) × `instance_count` and is display-only — it never touches `computeReviewTagTotals` or the worker sweep. Regenerate `relic-skeydb-links.json` with `npm run generate:skeydb-assets` (also run by `npm run sync:skeydb-assets`) after bumping the SKeyDB pin or relic names.
-- Persisting selections / sharing: keep it client-side unless a plan is amended.
+- Relic card tooltip + SKeyDB link: `relicCardMeta` in `relic-picker.tsx` precomputes each `(relicId, tier)` card's multi-line `<resolved value> <formatSearchTagLabel(tag_name)>` text (multi-trigger rows render `<per-trigger> × <instance_count> = <total>`) and a right-click deep link (`resolveSkeydbRelicUrl`) for the candidate/held tier. Ranking cards and held chips use the existing tier backgrounds (`RelicTile`). Percent rows (`tag.is_percent` or `dependency_stat = enemy_max_hp`) render `value×100%` via `formatTooltipValue`, mirroring `formatValueDisplay` on the Search page. It uses the engine's own `resolveRelicValueScalar` (per trigger) × `instance_count` and is display-only — it never touches `computeReviewTagTotals` or the worker sweep. Regenerate `relic-skeydb-links.json` with `npm run generate:skeydb-assets` (also run by `npm run sync:skeydb-assets`) after bumping the SKeyDB pin or relic names.
+- Persisting holdings / sharing: keep it client-side unless a plan is amended.
 
 ---
 
